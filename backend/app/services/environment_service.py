@@ -1,5 +1,6 @@
 """Environments, environment variables, and domains (spec §12, §36, §38)."""
 
+import asyncio
 import socket
 import uuid
 
@@ -197,6 +198,21 @@ async def merged_app_variables(
     return merged
 
 
+async def verified_domains_for_app(session: AsyncSession, *, app_id: uuid.UUID) -> list[str]:
+    """The app's DNS-verified hostnames, for proxy configuration on the VPS.
+
+    Delivered in the agent command payload so the proxy manager emits real
+    `server_name` entries (v3 §4.2) instead of a catch-all per app.
+    """
+    result = await session.execute(
+        select(Domain.hostname)
+        .join(Environment, Environment.id == Domain.environment_id)
+        .where(Environment.app_id == app_id, Domain.status == DomainStatus.verified)
+        .order_by(Domain.hostname.asc())
+    )
+    return list(result.scalars().all())
+
+
 async def add_domain(
     session: AsyncSession,
     *,
@@ -237,10 +253,13 @@ async def verify_domain(
     """Verify by DNS: the hostname must resolve to the server's IP (spec §36).
 
     Resolves both the domain and the server host from the control plane's
-    vantage point; an A-record match marks the domain verified.
+    vantage point; an A-record match marks the domain verified. Resolution
+    runs in a worker thread with a timeout (audit M4): socket.getaddrinfo is
+    blocking, and on the event loop it would stall every request and SSE
+    stream behind a slow resolver.
     """
-    expected_ips = _resolve(server.host)
-    resolved_ips = _resolve(domain.hostname)
+    expected_ips = await asyncio.wait_for(asyncio.to_thread(_resolve, server.host), timeout=10)
+    resolved_ips = await asyncio.wait_for(asyncio.to_thread(_resolve, domain.hostname), timeout=10)
     verified = bool(expected_ips) and bool(set(expected_ips) & set(resolved_ips))
 
     if verified:

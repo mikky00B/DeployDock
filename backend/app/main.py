@@ -1,8 +1,9 @@
 import asyncio
 import logging
+import secrets
 from contextlib import asynccontextmanager, suppress
 
-from fastapi import FastAPI
+from fastapi import FastAPI, HTTPException, Request, status
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse, Response
 from sqlalchemy import text
@@ -13,8 +14,9 @@ from app.core.config import get_settings
 from app.core.logging import configure_logging
 from app.core.rate_limit import configure_login_rate_limiter
 from app.db.session import AsyncSessionLocal, engine
-from app.services.agent_dispatch import reclaim_stale_commands
+from app.services.agent_dispatch import promote_stuck_queued, reclaim_stale_commands
 from app.services.deployment_service import fail_orphaned_deployments
+from app.services.retention_service import prune_expired_data
 
 settings = get_settings()
 configure_logging(settings.app_env)
@@ -63,11 +65,13 @@ async def lifespan(_: FastAPI):
                 "; ".join(weak),
             )
 
-    # Agents can die mid-deploy while this process keeps running, so the
-    # command-lease sweep has to be periodic, not startup-only.
-    sweep_task = asyncio.create_task(
-        _periodic_command_reclaim(settings.agent_reclaim_sweep_seconds)
-    )
+    # Two things need periodic sweeps while this process runs:
+    #   - agent commands whose lease expired (agent died mid-deploy);
+    #   - deployments stuck active because their runner was lost (e.g. a
+    #     background task that died without the process exiting). The startup
+    #     sweep only covers restarts; without this, such a row would block
+    #     the app's next deploy until a restart.
+    sweep_task = asyncio.create_task(_periodic_sweeps(settings.agent_reclaim_sweep_seconds))
     try:
         yield
     finally:
@@ -76,17 +80,62 @@ async def lifespan(_: FastAPI):
             await sweep_task
 
 
-async def _periodic_command_reclaim(every_seconds: int) -> None:
+async def _periodic_sweeps(every_seconds: int) -> None:
     while True:
         await asyncio.sleep(every_seconds)
-        try:
-            async with AsyncSessionLocal() as session:
-                await reclaim_stale_commands(
-                    session,
-                    lease_seconds=settings.agent_command_lease_seconds,
-                )
-        except Exception:  # noqa: BLE001 - the loop must survive a bad sweep
-            logger.exception("Periodic agent command reclaim failed")
+        # Leader lock (audit H6): with multiple uvicorn workers each would run
+        # its own sweep and could fail another worker's healthy deployment.
+        # Postgres advisory locks elect one sweeper; SQLite (single-process
+        # dev/test) skips the election.
+        async with engine.connect() as connection:
+            if connection.dialect.name == "postgresql":
+                got_lock = (await connection.execute(
+                    text("SELECT pg_try_advisory_lock(728491)")
+                )).scalar_one()
+                if not got_lock:
+                    continue  # another worker is the sweeper this round
+            try:
+                await _run_sweeps_once()
+            finally:
+                if connection.dialect.name == "postgresql":
+                    await connection.execute(text("SELECT pg_advisory_unlock(728491)"))
+
+
+async def _run_sweeps_once() -> None:
+    try:
+        async with AsyncSessionLocal() as session:
+            await reclaim_stale_commands(
+                session,
+                lease_seconds=settings.agent_command_lease_seconds,
+            )
+    except Exception:  # noqa: BLE001 - the loop must survive a bad sweep
+        logger.exception("Periodic agent command reclaim failed")
+    try:
+        async with AsyncSessionLocal() as session:
+            reclaimed = await fail_orphaned_deployments(
+                session,
+                older_than_seconds=settings.orphan_deployment_timeout_seconds,
+            )
+        if reclaimed:
+            logger.warning("Marked %s stuck deployment(s) as failed", reclaimed)
+    except Exception:  # noqa: BLE001 - the loop must survive a bad sweep
+        logger.exception("Periodic orphaned-deployment sweep failed")
+    try:
+        async with AsyncSessionLocal() as session:
+            promoted = await promote_stuck_queued(session)
+        if promoted:
+            logger.warning("Promoted %s stranded queued deployment(s)", promoted)
+    except Exception:  # noqa: BLE001 - the loop must survive a bad sweep
+        logger.exception("Periodic queued-promotion sweep failed")
+    try:
+        async with AsyncSessionLocal() as session:
+            await prune_expired_data(
+                session,
+                log_retention_days=settings.log_retention_days,
+                delivery_retention_days=settings.webhook_delivery_retention_days,
+            )
+    except Exception:  # noqa: BLE001 - the loop must survive a bad sweep
+        logger.exception("Periodic retention sweep failed")
 
 
 app = FastAPI(title="DeployDock API", lifespan=lifespan)
@@ -112,10 +161,36 @@ async def readiness() -> dict[str, str]:
     return {"status": "ok", "database": "reachable"}
 
 
+def _metrics_authorized(request: Request) -> bool:
+    """Bearer-token gate for /metrics; development stays open without a token."""
+    if settings.metrics_token:
+        scheme, _, token = request.headers.get("authorization", "").partition(" ")
+        return scheme.lower() == "bearer" and secrets.compare_digest(
+            token.strip(), settings.metrics_token
+        )
+    return not settings.is_production
+
+
 @app.get("/metrics")
-async def metrics() -> Response:
+async def metrics(request: Request) -> Response:
     """Prometheus-text metrics (spec §48): deployment totals, durations, and
-    agent liveness. Rendered without a client library on purpose."""
+    agent liveness. Rendered without a client library on purpose.
+
+    The counts reveal fleet sizes (servers, apps, agents online) — useful to
+    an attacker sizing up an internet-facing panel. With METRICS_TOKEN set the
+    endpoint requires that bearer token; without one it is development-only
+    and answers 404 in production.
+    """
+    if not _metrics_authorized(request):
+        if settings.metrics_token:
+            raise HTTPException(
+                status_code=status.HTTP_401_UNAUTHORIZED,
+                detail="metrics require a valid METRICS_TOKEN bearer token",
+            )
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="metrics are disabled (set METRICS_TOKEN to enable them)",
+        )
     from sqlalchemy import func, select
 
     from app.models import Agent, App, Deployment, Server
