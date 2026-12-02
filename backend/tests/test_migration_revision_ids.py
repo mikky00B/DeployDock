@@ -1,8 +1,6 @@
 from pathlib import Path
 import re
 
-import pytest
-
 
 MIGRATIONS_DIR = Path(__file__).parents[1] / "alembic" / "versions"
 REVISION_PATTERN = re.compile(r'^revision:\s*str\s*=\s*["\']([^"\']+)["\']', re.MULTILINE)
