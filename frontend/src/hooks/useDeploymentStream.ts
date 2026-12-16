@@ -1,6 +1,6 @@
 import { useEffect, useState, type Dispatch, type SetStateAction } from "react";
 
-import { apiClient } from "../api/client";
+import { apiClient, notifyUnauthorized } from "../api/client";
 import {
   ACTIVE_DEPLOYMENT_STATUSES,
   type DeploymentLog,
@@ -70,6 +70,15 @@ export function useDeploymentStream(token: string | null, deploymentId: string |
           signal: controller.signal,
         });
 
+        if (response.status === 401) {
+          notifyUnauthorized();
+          setState((current) => ({
+            ...current,
+            reconnecting: false,
+            error: "Session expired",
+          }));
+          return;
+        }
         if (!response.ok || !response.body) {
           throw new Error(`Could not open deployment stream (HTTP ${response.status})`);
         }

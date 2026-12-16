@@ -9,9 +9,9 @@ import {
   getServer,
   listServers,
   repinServerHostKey,
-  testServerConnection,
   updateServer,
 } from "../api/servers";
+import { testConnectionWithPinConfirm } from "../lib/hostKey";
 import { EmptyState, copyToClipboard, formatDateTime, StatusBadge } from "../components/common";
 import { useAuth } from "../hooks/useAuth";
 import { navigateTo } from "../routes";
@@ -117,24 +117,10 @@ export function ServersPage() {
     setNotice(null);
     setTestingServerId(serverId);
     try {
-      let result = await testServerConnection(token, serverId);
-
       // Audit M12: an unpinned server scans its host key without trusting it.
       // The operator verifies the fingerprint out-of-band, then pins — the
       // deploy key is never sent to an unverified host.
-      if (!result.success && result.host_key_fingerprint) {
-        const confirmed = window.confirm(
-          `Host key scanned but not trusted yet. Verify this fingerprint on the server ` +
-            `(ssh-keygen -lf /etc/ssh/ssh_host_*_key.pub):\n\n${result.host_key_fingerprint}\n\n` +
-            `Pin this host key for the deploy connection?`,
-        );
-        if (!confirmed) {
-          setError(result.message);
-          return;
-        }
-        await repinServerHostKey(token, serverId);
-        result = await testServerConnection(token, serverId);
-      }
+      const result = await testConnectionWithPinConfirm(token, serverId);
 
       const refreshed = await listServers(token);
       setServers(refreshed);
@@ -319,16 +305,15 @@ export function ServerDetailPage({ serverId }: { serverId: string }) {
     setError(null);
     setIsTesting(true);
     try {
-      const wasUnpinned = server.known_host_key_fingerprint === null;
-      const result = await testServerConnection(token, server.id);
+      const result = await testConnectionWithPinConfirm(token, server.id);
       const refreshed = await getServer(token, server.id);
       setServer(refreshed);
-      if (result.success && wasUnpinned && result.host_key_fingerprint) {
+      if (result.success) {
         setNotice(
-          `${result.message}. Host key pinned: ${result.host_key_fingerprint} — verify this against the server itself.`,
+          result.host_key_fingerprint
+            ? `${result.message}. Host key: ${result.host_key_fingerprint} — verify this against the server itself.`
+            : result.message,
         );
-      } else if (result.success) {
-        setNotice(result.message);
       } else {
         setError(result.message);
       }

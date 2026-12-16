@@ -20,6 +20,11 @@ export function setUnauthorizedHandler(handler: UnauthorizedHandler | null): voi
   unauthorizedHandler = handler;
 }
 
+/** Call the session-clear handler (JSON 401s and SSE 401s share this). */
+export function notifyUnauthorized(): void {
+  unauthorizedHandler?.();
+}
+
 async function request<T>(path: string, options: RequestOptions = {}): Promise<T> {
   const { token, body, headers, ...init } = options;
   const url = `${baseUrl}${path}`;
@@ -51,7 +56,7 @@ async function request<T>(path: string, options: RequestOptions = {}): Promise<T
   if (response.status === 401 && token) {
     // The session is no longer valid; surface it to the auth layer before the
     // caller turns the 401 into a page-level error string.
-    unauthorizedHandler?.();
+    notifyUnauthorized();
   }
 
   if (!response.ok) {

@@ -51,6 +51,9 @@ func (s *apiEventSink) Emit(event map[string]any) {
 	if v, ok := event["commit_sha"].(string); ok {
 		mapped.CommitSHA = v
 	}
+	if v, ok := event["image_ref"].(string); ok {
+		mapped.ImageRef = v
+	}
 	if v, ok := event["duration_seconds"].(int); ok {
 		mapped.DurationSec = v
 	}
@@ -72,7 +75,24 @@ func (s *apiEventSink) Emit(event map[string]any) {
 // and the engine stops at its next stage boundary — before the proxy switch,
 // the point of no return. The result is reported either way so the control
 // plane knows execution ended.
+type commandRunner interface {
+	Execute(context.Context, engine.Request) error
+}
+
 func executeCommand(ctx context.Context, log *slog.Logger, api *client.Client, state *config.State, cmd *client.Command) error {
+	return executeCommandWithRunner(ctx, log, api, state, cmd, func(sink engine.EventSink) commandRunner {
+		return &engine.Engine{
+			Runtime: &docker.Runtime{},
+			Git:     &git.Client{},
+			Health:  &health.Checker{},
+			Proxy:   proxyManagerOrDefault(),
+			Stacks:  stack.Provisioner{},
+			Sink:    sink,
+		}
+	})
+}
+
+func executeCommandWithRunner(ctx context.Context, log *slog.Logger, api *client.Client, state *config.State, cmd *client.Command, newRunner func(engine.EventSink) commandRunner) error {
 	commandCtx, cancelCommand := context.WithCancel(ctx)
 	defer cancelCommand()
 	watcherDone := make(chan struct{})
@@ -103,16 +123,9 @@ func executeCommand(ctx context.Context, log *slog.Logger, api *client.Client, s
 		},
 	}
 
-	eng := &engine.Engine{
-		Runtime: &docker.Runtime{},
-		Git:     &git.Client{},
-		Health:  &health.Checker{},
-		Proxy:   proxyManagerOrDefault(),
-		Stacks:  stack.Provisioner{},
-		Sink:    sink,
-	}
-
+	eng := newRunner(sink)
 	err := eng.Execute(commandCtx, request)
+	cancelCommand()
 	<-watcherDone
 	result := client.CommandResult{ClaimToken: cmd.ClaimToken, Succeeded: err == nil}
 	if err != nil {

@@ -10,6 +10,27 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator
 _BRANCH_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._/-]{0,119}$")
 
 
+def _validate_repository_url(value: str) -> str:
+    # Audit M6: only https/ssh/git remotes, never credentials in the URL
+    # (they would be echoed by git errors and persist in logs), never
+    # file:// or local paths — the agent would turn into a local-file or
+    # internal-network probe.
+    url = urlsplit(value)
+    if url.scheme not in {"https", "ssh", "git"}:
+        raise ValueError("Repository URL must use https, ssh, or git")
+    if not url.hostname:
+        raise ValueError("Repository URL must include a host")
+    if url.username or url.password or "@" in (url.netloc or ""):
+        raise ValueError("Repository URL must not embed credentials; use a deploy key instead")
+    return value
+
+
+def _validate_branch(value: str) -> str:
+    if not _BRANCH_RE.match(value) or ".." in value:
+        raise ValueError("Branch must be a plain git ref (letters, digits, . _ / -)")
+    return value
+
+
 class AppBase(BaseModel):
     name: str = Field(min_length=1, max_length=120)
     repository_url: str = Field(min_length=1, max_length=500)
@@ -28,25 +49,12 @@ class AppBase(BaseModel):
     @field_validator("repository_url")
     @classmethod
     def repository_url_is_a_git_remote(cls, value: str) -> str:
-        # Audit M6: only https/ssh/git remotes, never credentials in the URL
-        # (they would be echoed by git errors and persist in logs), never
-        # file:// or local paths — the agent would turn into a local-file or
-        # internal-network probe.
-        url = urlsplit(value)
-        if url.scheme not in {"https", "ssh", "git"}:
-            raise ValueError("Repository URL must use https, ssh, or git")
-        if not url.hostname:
-            raise ValueError("Repository URL must include a host")
-        if url.username or url.password or "@" in (url.netloc or ""):
-            raise ValueError("Repository URL must not embed credentials; use a deploy key instead")
-        return value
+        return _validate_repository_url(value)
 
     @field_validator("branch")
     @classmethod
     def branch_is_a_safe_git_ref(cls, value: str) -> str:
-        if not _BRANCH_RE.match(value) or ".." in value:
-            raise ValueError("Branch must be a plain git ref (letters, digits, . _ / -)")
-        return value
+        return _validate_branch(value)
 
     @field_validator("deploy_command")
     @classmethod
@@ -80,6 +88,20 @@ class AppUpdate(BaseModel):
     port: int | None = Field(default=None, ge=1, le=65535)
     cpu_limit: str | None = Field(default=None, min_length=1, max_length=32)
     memory_limit: str | None = Field(default=None, min_length=1, max_length=32)
+
+    @field_validator("repository_url")
+    @classmethod
+    def repository_url_is_a_git_remote(cls, value: str | None) -> str | None:
+        if value is not None:
+            return _validate_repository_url(value)
+        return value
+
+    @field_validator("branch")
+    @classmethod
+    def branch_is_a_safe_git_ref(cls, value: str | None) -> str | None:
+        if value is not None:
+            return _validate_branch(value)
+        return value
 
     @field_validator("deploy_command")
     @classmethod

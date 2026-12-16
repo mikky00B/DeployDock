@@ -1,6 +1,7 @@
 import { act, renderHook, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
+import { setUnauthorizedHandler } from "../api/client";
 import { handleSseEvent, useDeploymentStream, type StreamState } from "./useDeploymentStream";
 
 const initialState: StreamState = { logs: [], status: null, error: null, reconnecting: false };
@@ -107,6 +108,25 @@ describe("useDeploymentStream reconnection", () => {
     );
     // Terminal status: no further connection attempts.
     expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+
+  it("clears the session on HTTP 401 instead of reconnecting", async () => {
+    let unauthorized = 0;
+    setUnauthorizedHandler(() => {
+      unauthorized += 1;
+    });
+    const fetchMock = vi.fn().mockResolvedValue(new Response(null, { status: 401 }));
+    vi.stubGlobal("fetch", fetchMock);
+
+    const { result } = renderHook(() => useDeploymentStream("token", "dep-1", true));
+
+    await waitFor(() => {
+      expect(result.current.error).toBe("Session expired");
+    });
+    expect(unauthorized).toBe(1);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(result.current.reconnecting).toBe(false);
+    setUnauthorizedHandler(null);
   });
 
   it("gives up after repeated connections that never deliver a frame", async () => {

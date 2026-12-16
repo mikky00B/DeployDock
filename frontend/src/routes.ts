@@ -6,7 +6,8 @@ export type AppRoute =
   | "/servers"
   | "/apps"
   | "/deployments"
-  | "/docs";
+  | "/docs"
+  | "/404";
 
 export type RouteState = {
   route: AppRoute;
@@ -46,7 +47,7 @@ export function getCurrentRoute(): RouteState {
   if (routes.includes(pathname as AppRoute)) {
     return { route: pathname as AppRoute };
   }
-  return { route: "/dashboard" };
+  return { route: "/404" };
 }
 
 export type NavigateTarget =

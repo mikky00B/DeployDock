@@ -268,9 +268,11 @@ async def verify_domain(
         domain.last_verification_error = None
     else:
         domain.status = DomainStatus.failed
+        resolved_summary = ", ".join(sorted(resolved_ips)) if resolved_ips else "nothing"
+        expected_summary = ", ".join(sorted(expected_ips)) if expected_ips else f"{server.host} to resolve"
         domain.last_verification_error = (
-            f"{domain.hostname} resolves to {resolved_ips or 'nothing'}; "
-            f"expected {expected_ips or f'{server.host} to resolve'}"
+            f"{domain.hostname} resolves to {resolved_summary}; "
+            f"expected {expected_summary}"
         )
     await create_audit_log(
         session,

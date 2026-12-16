@@ -10,6 +10,7 @@ import { DeploymentDetailPage, DeploymentsPage } from "./pages/DeploymentsPage";
 import { DocsPage } from "./pages/DocsPage";
 import { LandingPage } from "./pages/LandingPage";
 import { LoginPage } from "./pages/LoginPage";
+import { NotFoundPage } from "./pages/NotFoundPage";
 import { RegisterPage } from "./pages/RegisterPage";
 import { ServerDetailPage, ServersPage } from "./pages/ServersPage";
 import { getCurrentRoute, isKnownPathname, navigateTo, type AppRoute, type RouteState } from "./routes";
@@ -23,6 +24,7 @@ const PAGE_TITLES: Record<AppRoute, string> = {
   "/apps": "Apps — DeployDock",
   "/deployments": "Deployments — DeployDock",
   "/docs": "Guide — DeployDock",
+  "/404": "Not found — DeployDock",
 };
 
 function App() {
@@ -51,8 +53,8 @@ function RouterView() {
   useEffect(() => {
     if (isLoading) return;
 
-    // The landing page and the guide are public — no auth redirect.
-    if (route.route === "/" || route.route === "/docs") return;
+    // Landing, the guide, and unknown URLs are public — no auth redirect.
+    if (route.route === "/" || route.route === "/docs" || route.route === "/404") return;
 
     if (!user && route.route !== "/login" && route.route !== "/register") {
       stashPostAuthRedirect();
@@ -66,13 +68,10 @@ function RouterView() {
   }, [isLoading, route, user]);
 
   useEffect(() => {
-    // Detail routes keep their section title; unknown paths render the
-    // dashboard, so normalize the URL to match instead of leaving /foo up.
-    if (!isKnownPathname(window.location.pathname)) {
-      window.history.replaceState({}, "", "/dashboard");
-    }
     document.title = PAGE_TITLES[route.route] ?? "DeployDock";
-    window.scrollTo(0, 0);
+    if (!window.location.hash) {
+      window.scrollTo(0, 0);
+    }
   }, [route]);
 
   if (isLoading) {
@@ -83,6 +82,17 @@ function RouterView() {
     );
   }
 
+  if (route.route === "/404" || !isKnownPathname(window.location.pathname)) {
+    if (user) {
+      return (
+        <AppShell activeRoute="/dashboard">
+          <NotFoundPage />
+        </AppShell>
+      );
+    }
+    return <NotFoundPage />;
+  }
+
   if (route.route === "/") {
     return <LandingPage />;
   }
@@ -90,7 +100,6 @@ function RouterView() {
   if (route.route === "/docs" && !user) {
     return (
       <main style={{ maxWidth: 1080, margin: "0 auto", padding: "32px 24px 64px" }}>
-        <h1 className="visually-hidden">DeployDock guide</h1>
         <header style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 28 }}>
           <a
             className="brand-button"

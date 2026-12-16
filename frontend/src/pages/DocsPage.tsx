@@ -52,7 +52,7 @@ export function DocsPage() {
       <section className="docs-hero" aria-labelledby="docs-title">
         <div>
           <p className="eyebrow">Operator guide</p>
-          <h2 id="docs-title">Deploy existing VPS apps without changing your runtime</h2>
+          <h1 id="docs-title">Deploy existing VPS apps without changing your runtime</h1>
           <p>
             DeployDock connects to your servers over SSH, runs the commands you configure, streams logs, records deployment
             history, and leaves your app structure, proxy, SSL, and secrets under your control.

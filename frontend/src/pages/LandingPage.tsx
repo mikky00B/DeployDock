@@ -264,6 +264,7 @@ export function LandingPage() {
   const { user } = useAuth();
   const logLines = useHeroLog();
   const [copied, setCopied] = useState(false);
+  const [menuOpen, setMenuOpen] = useState(false);
   const copyTimer = useRef<number | undefined>(undefined);
 
   useEffect(() => () => window.clearTimeout(copyTimer.current), []);
@@ -278,17 +279,26 @@ export function LandingPage() {
   return (
     <div className="landing">
       <nav className="nav">
-        <div className="wrap nav-inner">
+        <div className={`wrap nav-inner${menuOpen ? " menu-open" : ""}`}>
           <div className="brand">
             <BrandMark />
             <span className="brand-name">DeployDock</span>
           </div>
-          <div className="nav-links">
-            <a href="#features">Features</a>
-            <a href="#how">How it works</a>
-            <a href="#cli">CLI</a>
-            <a href="#faq">FAQ</a>
-            <a href="/docs">Docs</a>
+          <button
+            className="nav-toggle"
+            type="button"
+            aria-expanded={menuOpen}
+            aria-controls="landing-nav-links"
+            onClick={() => setMenuOpen((open) => !open)}
+          >
+            {menuOpen ? "Close" : "Menu"}
+          </button>
+          <div className="nav-links" id="landing-nav-links">
+            <a href="#features" onClick={() => setMenuOpen(false)}>Features</a>
+            <a href="#how" onClick={() => setMenuOpen(false)}>How it works</a>
+            <a href="#cli" onClick={() => setMenuOpen(false)}>CLI</a>
+            <a href="#faq" onClick={() => setMenuOpen(false)}>FAQ</a>
+            <a href="/docs" onClick={() => setMenuOpen(false)}>Docs</a>
           </div>
           <div className="nav-cta">
             <a className="btn btn-ghost btn-sm" href={GITHUB_URL} target="_blank" rel="noreferrer" aria-label="GitHub">

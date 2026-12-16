@@ -58,16 +58,28 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       }
     }
 
-    if (token) {
-      void loadUser(token);
-    } else {
+    if (!token) {
       setIsLoading(false);
+      return () => {
+        isActive = false;
+      };
     }
+
+    // storeSession already set user for this token (login / verify). Skip /me
+    // so a transient failure cannot wipe a brand-new session or flash the splash.
+    if (user) {
+      setIsLoading(false);
+      return () => {
+        isActive = false;
+      };
+    }
+
+    void loadUser(token);
 
     return () => {
       isActive = false;
     };
-  }, [token]);
+  }, [token, user]);
 
   const storeSession = useCallback((nextToken: string, nextUser: User) => {
     localStorage.setItem(TOKEN_STORAGE_KEY, nextToken);
@@ -141,6 +153,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setAuthError(null);
   }, [token]);
 
+  const clearAuthError = useCallback(() => setAuthError(null), []);
+
   const value = useMemo(
     () => ({
       user,
@@ -151,9 +165,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       signUp,
       completeAuth,
       signOut,
-      clearAuthError: () => setAuthError(null),
+      clearAuthError,
     }),
-    [authError, completeAuth, isLoading, signIn, signOut, signUp, token, user],
+    [authError, clearAuthError, completeAuth, isLoading, signIn, signOut, signUp, token, user],
   );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;

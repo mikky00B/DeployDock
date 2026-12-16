@@ -107,6 +107,7 @@ type Event struct {
 	Lines        []string `json:"lines,omitempty"`
 	StatusCode   int      `json:"status_code,omitempty"`
 	CommitSHA    string   `json:"commit_sha,omitempty"`
+	ImageRef     string   `json:"image_ref,omitempty"`
 	DurationSec  int      `json:"duration_seconds,omitempty"`
 	Error        string   `json:"error,omitempty"`
 }
