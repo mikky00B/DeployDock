@@ -39,7 +39,7 @@ export function ModeSelector({
         onClick={() => onChange("bootstrap")}
       >
         <strong>Bootstrap new app</strong>
-        <span>Generate a setup plan from a GitHub repo.</span>
+        <span>Generate a setup plan for a Git repo.</span>
       </button>
     </div>
   );
@@ -146,7 +146,7 @@ export function BootstrapFormPanel({
           ) : null}
         </label>
         <label>App name<input required value={form.app_name} onChange={(event) => updateAppName(event.target.value)} /></label>
-        <label>Repository URL<input required placeholder="git@github.com:org/repo.git" value={form.repository_url} onChange={(event) => update({ repository_url: event.target.value })} /></label>
+        <label>Repository URL<input required placeholder="https://github.com/org/repo.git" value={form.repository_url} onChange={(event) => update({ repository_url: event.target.value })} /></label>
         <label>Branch<input required value={form.branch} onChange={(event) => update({ branch: event.target.value })} /></label>
         <label>Domain or server IP<input required placeholder="app.example.com" value={form.domain_or_ip} onChange={(event) => update({ domain_or_ip: event.target.value })} /></label>
         <label>

@@ -198,7 +198,7 @@ export function AppDetailPage({ appId }: { appId: string }) {
             <section className="operation-banner">
               <div>
                 <h3>Deploy this app</h3>
-                <p>Runs the configured deploy command on the server and streams logs into deployment history.</p>
+                <p>Dispatches to the server&apos;s agent (Docker build + health-gated switch) or runs your deploy command over SSH, streaming logs live.</p>
               </div>
               <button className="primary-inline-button" disabled={isDeploying} type="button" onClick={() => void handleDeploy()}>
                 {isDeploying ? "Starting deployment" : "Deploy app"}
@@ -210,7 +210,20 @@ export function AppDetailPage({ appId }: { appId: string }) {
                 <div><dt>Repository</dt><dd>{deployableApp.repository_url}</dd></div>
                 <div><dt>Current commit</dt><dd><CodeValue value={deployableApp.current_commit} /></dd></div>
                 <div><dt>Last successful commit</dt><dd><CodeValue value={deployableApp.last_successful_commit} /></dd></div>
-                <div><dt>Healthcheck URL</dt><dd>{deployableApp.healthcheck_url ? <a href={deployableApp.healthcheck_url} target="_blank" rel="noreferrer">{deployableApp.healthcheck_url}</a> : "Not configured"}</dd></div>
+                <div>
+                  <dt>Healthcheck URL</dt>
+                  <dd>
+                    {deployableApp.healthcheck_url ? (
+                      /^https?:\/\//.test(deployableApp.healthcheck_url) ? (
+                        <a href={deployableApp.healthcheck_url} target="_blank" rel="noreferrer">{deployableApp.healthcheck_url}</a>
+                      ) : (
+                        <code className="inline-code">{deployableApp.healthcheck_url}</code>
+                      )
+                    ) : (
+                      "Not configured"
+                    )}
+                  </dd>
+                </div>
                 <div><dt>Updated</dt><dd>{formatDateTime(deployableApp.updated_at)}</dd></div>
               </dl>
             </section>
@@ -218,7 +231,7 @@ export function AppDetailPage({ appId }: { appId: string }) {
               <div className="section-heading">
                 <div>
                   <h2 id="service-controls-title">Service controls</h2>
-                  <p className="muted">Operations run against the configured remote server service.</p>
+                  <p className="muted">SSH operations against the remote server&apos;s systemd service.</p>
                 </div>
                 {serviceStatus ? <StatusBadge label={serviceStatus} tone={serviceStatusTone(serviceStatus)} /> : null}
               </div>
@@ -268,7 +281,7 @@ export function AppDetailPage({ appId }: { appId: string }) {
         <aside className="form-panel">
           <h2>Edit app</h2>
           <p className="form-helper">
-            Keep secrets on the server by default. Use this form for repository, path, service, and command orchestration.
+            Store secrets in the Environments tab (encrypted, write-only) or on the server — never in deploy commands.
           </p>
           <AppForm
             form={form}

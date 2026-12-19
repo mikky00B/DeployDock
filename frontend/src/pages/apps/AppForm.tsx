@@ -40,35 +40,40 @@ export function AppForm({
         ) : null}
       </label>
       <label>Name<input required value={form.name} onChange={(event) => onChange({ ...form, name: event.target.value })} /></label>
-      <label>Repository URL<input required placeholder="git@github.com:org/repo.git" value={form.repository_url} onChange={(event) => onChange({ ...form, repository_url: event.target.value })} /></label>
+      <label>
+        Repository URL
+        <input required placeholder="https://github.com/org/repo.git" value={form.repository_url} onChange={(event) => onChange({ ...form, repository_url: event.target.value })} />
+        <span className="field-helper">Use an https://, ssh://, or git:// remote URL without embedded credentials.</span>
+      </label>
       <label>Branch<input required placeholder="main" value={form.branch} onChange={(event) => onChange({ ...form, branch: event.target.value })} /></label>
       <label>
-        Existing app path
+        App path
         <input required placeholder="/opt/my-app" value={form.app_path} onChange={(event) => onChange({ ...form, app_path: event.target.value })} />
-        <span className="field-helper">Example: /opt/watchdog. Deploy commands run from this directory.</span>
+        <span className="field-helper">Example: /opt/watchdog. Deploy commands run here on SSH; the agent checks out the repo here.</span>
       </label>
       <label>
         systemd service name
         <input placeholder="my-app.service" value={form.service_name ?? ""} onChange={(event) => onChange({ ...form, service_name: event.target.value })} />
-        <span className="field-helper">Optional, used for status, restart, and journal logs.</span>
+        <span className="field-helper">Optional (SSH workflow). Used for service status, restart, and journal logs.</span>
       </label>
       <label>
         Healthcheck URL
-        <input placeholder="https://app.example.com/api/v1/health/" value={form.healthcheck_url ?? ""} onChange={(event) => onChange({ ...form, healthcheck_url: event.target.value })} />
+        <input placeholder="/health or https://app.example.com/health" value={form.healthcheck_url ?? ""} onChange={(event) => onChange({ ...form, healthcheck_url: event.target.value })} />
         <span className="field-helper">
-          Use the public URL DeployDock can reach, for example https://app.example.com/api/v1/health/. For apps behind Nginx,
-          make sure the domain or IP routes to the app.
+          On agent deployments, enter a path such as /health (probed against the new container before switching traffic).
+          On SSH deployments, a full URL is stored for reference.
         </span>
-        {form.healthcheck_url && !form.healthcheck_url.endsWith("/health/") ? (
-          <span className="field-warning">Many apps expose health at /api/v1/health/. Confirm this route exists before relying on it.</span>
-        ) : null}
       </label>
       <label>
-        Existing deploy command
+        Deploy command
         <textarea className="command-textarea" required rows={10} placeholder={`git pull origin main\nsource .venv/bin/activate\npython manage.py migrate\nsudo systemctl restart my-app`} value={form.deploy_command} onChange={(event) => onChange({ ...form, deploy_command: event.target.value })} />
         <span className="field-helper">Runs from the app path. Whitespace and line breaks are preserved.</span>
       </label>
-      <label>Restart command<textarea className="command-textarea" rows={4} placeholder="sudo systemctl restart my-app" value={form.restart_command ?? ""} onChange={(event) => onChange({ ...form, restart_command: event.target.value })} /></label>
+      <label>
+        Restart command
+        <textarea className="command-textarea" rows={4} placeholder="sudo systemctl restart my-app" value={form.restart_command ?? ""} onChange={(event) => onChange({ ...form, restart_command: event.target.value })} />
+        <span className="field-helper">Optional (SSH workflow). Used by Restart service and SSH rollback; defaults to sudo systemctl restart &lt;service&gt;.</span>
+      </label>
       <label>
         Container port
         <input

@@ -126,7 +126,7 @@ export function AppEnvironmentPanel({ token, app, servers }: Props) {
   async function handleDelete() {
     if (!selected) return;
     const confirmed = window.confirm(
-      `Delete environment "${selected.name}"? Its variables and domains go with it. This is not written to the audit log.`,
+      `Delete environment "${selected.name}"? Its variables and domains will also be deleted.`,
     );
     if (!confirmed) return;
     setError(null);

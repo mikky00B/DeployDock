@@ -126,7 +126,7 @@ export function DeploymentDetailPage({ deploymentId }: { deploymentId: string })
   async function handleRollback() {
     if (!token || !deployment) return;
     const confirmed = window.confirm(
-      "Rollback checks out a previous Git commit and restarts the app. It does not rollback database migrations. Continue?",
+      "Roll back to the previous successful release? Agent deploys reuse the retained Docker image (or rebuild); SSH deploys check out the previous commit and restart the service. Database migrations are not rolled back. Continue?",
     );
     if (!confirmed) return;
     setNotice(null);
@@ -162,7 +162,7 @@ export function DeploymentDetailPage({ deploymentId }: { deploymentId: string })
   async function handleCancel() {
     if (!token || !deployment) return;
     const confirmed = window.confirm(
-      "Cancel this deployment? The current command may still finish on the server, but its result will be discarded.",
+      "Cancel this deployment? Agent deploys stop before switching traffic; an SSH command already running may finish on the server, but its result will be discarded.",
     );
     if (!confirmed) return;
     setNotice(null);
@@ -259,7 +259,7 @@ export function DeploymentDetailPage({ deploymentId }: { deploymentId: string })
           <p>{redeployHelperText(deployment.status)}</p>
           <button
             className="primary-inline-button"
-            disabled={isRedeploying || deployment.status === "pending" || deployment.status === "running"}
+            disabled={isRedeploying || isRunning}
             type="button"
             onClick={() => void handleRedeploy()}
           >
@@ -269,11 +269,12 @@ export function DeploymentDetailPage({ deploymentId }: { deploymentId: string })
         <section className="rollback-panel" aria-labelledby="rollback-title">
           <h2 id="rollback-title">Rollback</h2>
           <p>
-            Rollback reverts code to a previous Git commit and restarts the app. It does not rollback database migrations.
+            Re-deploys the previous successful release (reusing the retained Docker image on agent servers, or checking
+            out the previous commit over SSH). Database migrations are not rolled back.
           </p>
           <button
             className="danger-button"
-            disabled={isRollingBack || deployment.status === "pending" || deployment.status === "running"}
+            disabled={isRollingBack || isRunning}
             type="button"
             onClick={() => void handleRollback()}
           >
@@ -326,7 +327,7 @@ export function DeploymentTable({
           type="button"
           aria-label={`${deployment.kind === "rollback" ? "Rollback" : "Deploy"} for ${
             appNames.get(deployment.app_id) ?? deployment.app_id
-          }, ${deployment.status}, opened ${formatDateTime(deployment.started_at)}`}
+          }, ${deployment.status}, started ${formatDateTime(deployment.started_at)}`}
           onClick={() => navigateTo(`/deployments/${deployment.id}`)}
         >
           <span>{appNames.get(deployment.app_id) ?? deployment.app_id}</span>
@@ -382,15 +383,15 @@ async function loadDeployments(token: string) {
 
 function deploymentErrorSummary(deployment: DeploymentDetail) {
   if (!deployment.error_message) return "None";
-  if (deployment.status === "failed") return "Deployment failed. See full logs for details.";
-  if (deployment.error_message.length <= 96) return deployment.error_message;
-  return `${deployment.error_message.slice(0, 96)}...`;
+  if (deployment.error_message.length <= 160) return deployment.error_message;
+  return `${deployment.error_message.slice(0, 160)}...`;
 }
 
 function redeployHelperText(status: DeploymentStatus) {
   if (status === "failed") return "Fix the issue, then run deploy again.";
   if (status === "success") return "Run another deployment for this app.";
   if (status === "canceled") return "Run a fresh deployment for this app.";
+  if (status === "rolled_back") return "Run a fresh deployment for this app.";
   if (status === "superseded") return "A newer deployment replaced this one before it ran.";
   return "A deployment is already in progress.";
 }

@@ -156,7 +156,7 @@ export function RegisterPage() {
         ) : (
           <>
             <h1 id="register-title">Create account</h1>
-            <p className="auth-panel-copy">Create a local DeployDock workspace.</p>
+            <p className="auth-panel-copy">Create your DeployDock account.</p>
             {authError ? <p className="form-error">{authError}</p> : null}
             <form className="auth-form" onSubmit={(event) => void handleRegister(event)}>
               <label>

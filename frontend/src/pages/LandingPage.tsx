@@ -173,7 +173,7 @@ function GridIcon() {
 }
 
 const FEATURES: Array<{ icon: () => React.ReactNode; title: string; body: string }> = [
-  { icon: AppsIcon, title: "Any VPS, over SSH", body: "Bring your own servers from any provider. Ubuntu, Debian, or anywhere Linux runs." },
+  { icon: AppsIcon, title: "Any VPS — SSH or agent", body: "Bring your own servers from any provider. Deploy over SSH with nothing to install, or run the outbound-only Go agent." },
   { icon: BoltIcon, title: "One-click deploys", body: "Trigger from the dashboard, on git push, or via the API. Cancel mid-deploy without leaving broken state." },
   { icon: BarsIcon, title: "Live log streaming", body: "Tail deploy output in real time over SSE — from the dashboard or during CLI deploys." },
   { icon: RefreshIcon, title: "Service status & restart", body: "See what's running and what's not. Restart a service and pull its recent journal logs from the panel." },
@@ -188,7 +188,7 @@ const FAQ_ITEMS: Array<[string, string]> = [
   ],
   [
     "What kinds of apps does it support?",
-    "Anything that runs as a long-lived process on Linux — Node, Python, Go, Rust, PHP, Ruby, static sites, background workers, Docker containers. If you can define a build command and a start command, it works.",
+    "Anything that runs as a long-lived process on Linux — Node, Python, Go, Rust, PHP, Ruby, static sites, background workers, Docker containers. If you can deploy it with shell commands or a Dockerfile, it works.",
   ],
   [
     "Does it need root on my server?",
@@ -337,7 +337,7 @@ export function LandingPage() {
         <div className="wrap hero-grid">
           <div>
             <span className="eyebrow">
-              <span className="dot" /> v2 preview · open source
+              <span className="dot" /> self-hosted · open source
             </span>
             <h1 className="headline">
               Deploy to your <em>own servers</em>. Without the yak-shaving.
@@ -447,7 +447,7 @@ export function LandingPage() {
             <div className="section-tag">// how it works</div>
             <h2 className="section-title">Three steps. No new runtime.</h2>
             <p className="section-sub">
-              DeployDock wraps your existing setup — systemd, Docker, nginx, whatever you&apos;re already running. It
+              DeployDock wraps your existing setup — systemd, Docker, Caddy, nginx, whatever you&apos;re already running. It
               automates; it doesn&apos;t replace.
             </p>
           </div>
@@ -456,8 +456,8 @@ export function LandingPage() {
               <div className="step-num">STEP 01</div>
               <h3 className="step-title">Connect your server</h3>
               <p className="step-body">
-                Add the server in the dashboard, then run a tiny outbound-only agent binary on the VPS — no open ports,
-                no vendor lock-in, no reformatting.
+                Add the server in the dashboard. Use SSH with nothing to install, or run the outbound-only agent binary
+                on the VPS for Docker builds and health-gated switching.
               </p>
               <div className="step-visual">
                 <span className="comment"># add the server in the dashboard, then on the VPS:</span>
@@ -474,15 +474,15 @@ export function LandingPage() {
               <div className="step-num">STEP 02</div>
               <h3 className="step-title">Register your app</h3>
               <p className="step-body">
-                Point it at a Git repo, set a build &amp; start command or a Dockerfile, and pick a target server.
-                DeployDock runs it under systemd or Docker — whatever the app already uses.
+                Point it at a Git repo, set your deploy command (or container port for the agent), and pick a target
+                server. DeployDock runs it under systemd or Docker — whatever the app already uses.
               </p>
               <div className="step-visual">
                 repo: <span style={{ color: "var(--fg)" }}>github.com/you/web</span>
                 <br />
-                build: <span className="kw">pnpm build</span>
+                branch: <span style={{ color: "var(--fg)" }}>main</span>
                 <br />
-                start: <span className="kw">pnpm start</span>
+                deploy: <span className="kw">git pull &amp;&amp; pnpm build</span>
                 <br />
                 port: <span style={{ color: "var(--fg)" }}>3000</span>
               </div>
@@ -624,16 +624,16 @@ export function LandingPage() {
                 <span className="tprompt">$</span> deploydock logs web
               </div>
               <div>
-                <span className="tcomment">17:04:12</span> info server listening on :3000
+                <span className="tcomment">[system]</span> Stage started: build
               </div>
               <div>
-                <span className="tcomment">17:04:14</span> info connected to postgres
+                <span className="tcomment">[stdout]</span> Built image deploydock-web:e0c4d3
               </div>
               <div>
-                <span className="tcomment">17:04:22</span> <span className="tok">200</span> GET /api/users 42ms
+                <span className="tcomment">[system]</span> <span className="tok">Health check passed (200)</span>
               </div>
               <div>
-                <span className="tcomment">17:04:23</span> <span className="tok">200</span> GET /pricing 18ms
+                <span className="tcomment">[system]</span> <span className="tok">Deployment succeeded</span>
                 <span className="cursor" />
               </div>
             </div>
@@ -736,7 +736,7 @@ export function LandingPage() {
         </div>
         <div className="wrap footer-bottom">
           <div>© 2026 DeployDock · MIT License</div>
-          <div>v2 preview · self-hosted</div>
+          <div>open source · self-hosted</div>
         </div>
       </footer>
     </div>
