@@ -21,8 +21,29 @@ another user.
 { "email": "owner@example.com", "password": "...", "full_name": "Deploy Owner" }
 ```
 
-`201` with `{ "user": {...}, "token": { "access_token": "...", "token_type": "bearer" } }`.
-`409` if the email is taken. Emails are normalised to lowercase.
+`201` with `{ "user": {...}, "token": { "access_token": "...", "token_type": "bearer" }, "email_verification_required": false }`.
+`409` if the email is taken. Emails are normalised to lowercase. When
+`REQUIRE_EMAIL_VERIFICATION=true` and SMTP is configured, `access_token` is
+empty and `email_verification_required` is `true` until the 6-digit code is
+confirmed.
+
+### `POST /auth/verify-email`
+
+```json
+{ "email": "owner@example.com", "code": "123456" }
+```
+
+`200` with the same shape as register (now including a bearer token). `400` on
+an invalid, expired, or already-verified address/code (non-enumerating).
+
+### `POST /auth/resend-verification`
+
+```json
+{ "email": "owner@example.com" }
+```
+
+Always `200` (non-enumerating); emails a fresh code if the account exists, is
+unverified, and SMTP is enabled.
 
 ### `POST /auth/login`
 
@@ -30,8 +51,9 @@ another user.
 { "email": "owner@example.com", "password": "..." }
 ```
 
-`200` with the same shape as register. `401` on bad credentials. `429` when rate
-limited, with a `Retry-After` header.
+`200` with the same shape as register. `401` on bad credentials. `403` when
+`REQUIRE_EMAIL_VERIFICATION=true` and the account is unverified (with a fresh
+code sent). `429` when rate limited, with a `Retry-After` header.
 
 ### `POST /auth/logout`
 
@@ -75,8 +97,10 @@ status.
 
 ### `POST /servers/{id}/test-connection`
 
-Runs `echo deploydock-ok` over SSH. On the first call it pins the server's host
-key.
+Runs `echo deploydock-ok` over SSH using the pinned host key. If no host key is
+pinned yet, it scans and returns the presented `host_key_fingerprint` with
+`success: false` so you can verify it out of band and pin it explicitly via
+`POST /servers/{id}/host-key`.
 
 ```json
 {
@@ -90,10 +114,25 @@ key.
 Returns `200` even on failure, with `success: false` and the reason in
 `message` — the request succeeded, the connection did not.
 
+### `POST /servers/{id}/host-key/scan`
+
+Reads the server's currently presented SSH host key without pinning it.
+
+```json
+{
+  "fingerprint": "SHA256:...",
+  "algorithm": "ssh-ed25519",
+  "previous_fingerprint": null,
+  "message": "Host key scanned — nothing is trusted yet. Verify this fingerprint on the server."
+}
+```
+
+`502` if the server cannot be reached.
+
 ### `POST /servers/{id}/host-key`
 
-Re-pins the host key to whatever the server presents now. Use only after
-verifying the change is legitimate.
+Explicitly pins (first time) or re-pins the host key to whatever the server
+presents now. Use only after verifying the fingerprint against the server.
 
 ```json
 {
@@ -139,7 +178,8 @@ inside its container — required for agent-driven deploys), `cpu_limit`
 
 ### `GET /apps`, `GET /apps/{id}`, `PATCH /apps/{id}`, `DELETE /apps/{id}`
 
-Standard CRUD. Delete cascades to the app's deployments.
+Standard CRUD. Responses include `webhook_secret_set` (boolean; the secret
+itself is never returned). Delete cascades to the app's deployments.
 
 ### `GET /apps/{id}/status`
 
@@ -177,23 +217,25 @@ Newest first.
 ### `GET /deployments/{id}`
 
 Deployment detail including logs. Fields: `status`, `kind`, `commit_sha`,
-`previous_commit_sha`, `commit_message`, `exit_code`, `error_message`,
-`started_at`, `finished_at`, `duration_seconds`, `triggered_by`, and the
-health-check result columns (`healthcheck_url`, `healthcheck_status_code`,
-`healthcheck_ok`, `healthcheck_error`) reported by the agent engine.
+`previous_commit_sha`, `commit_message`, `image_ref`, `exit_code`,
+`error_message`, `started_at`, `finished_at`, `duration_seconds`,
+`triggered_by`, and the health-check result columns (`healthcheck_url`,
+`healthcheck_status_code`, `healthcheck_ok`, `healthcheck_error`) reported by
+the agent engine.
 
-Statuses (spec §13 pipeline): `pending`, `queued`, `cloning`, `building`,
+Statuses (13-state pipeline): `pending`, `queued`, `cloning`, `building`,
 `testing`, `deploying`, `health_check`, `running`, `success`, `failed`,
-`canceled`, `rolled_back`. The active group is everything before `success`;
-agent-driven deployments advance through the pipeline stages as the agent
-reports them.
+`canceled`, `rolled_back`, `superseded`. The active group is everything before
+`success`; agent-driven deployments advance through the pipeline stages as the
+agent reports them.
 
 ### `POST /deployments/{id}/cancel`
 
 Cancels a non-terminal deployment. `200` with the canceled deployment;
 idempotent if it is already `canceled`; `409` when the deployment is in another
-terminal state. Audited as `deployment.canceled`, and any deployment queued
-behind the canceled one is promoted.
+terminal state. Audited as `deployment.canceled`. For SSH-bridge deploys, any
+queued follower is promoted immediately; for agent-driven deploys, promotion
+waits until the agent confirms it has stopped via `/commands/{id}/result`.
 
 ### `GET /deployments/{id}/logs`
 
@@ -216,16 +258,19 @@ data: {"status":"success"}
 ```
 
 Terminates after a terminal `status` event. Heartbeats every 15 idle seconds.
+Frames include `id:` (the log sequence) and a `retry:` reconnect hint so clients
+can resume with the `Last-Event-ID` header without replaying earlier lines.
 Because SSE cannot send custom headers from `EventSource`, the dashboard reads
 this endpoint with `fetch` and a bearer header.
 
 ### `POST /deployments/{id}/rollback`
 
 `202` with a new deployment of `kind: "rollback"`, targeting the app's most
-recent successful commit before this one.
+recent successful commit before this one (and carrying its retained `image_ref`
+when built by an agent).
 
 - `400` when no previous successful commit exists.
-- `400` when the app has no restart command or service name.
+- `400` on the SSH bridge when the app has no restart command or service name.
 - `409` when another deployment for that app is in flight.
 
 ## Agents
@@ -262,24 +307,38 @@ Returns the heartbeat interval the server wants.
 User-authenticated. Revokes the current agent token and returns a new one
 (shown once). Audited as `agent.token_rotated`.
 
+### `POST /agents/{id}/revoke`
+
+User-authenticated. Immediately retires the agent so its token stops
+authenticating (`409`) and dispatch skips it. Audited as `agent.revoked`.
+
 ### `GET /agents/{id}/commands`
 
 Agent-authenticated. Atomically claims the agent's oldest queued command and
-returns it with a self-contained payload and a one-time claim token. Empty
-list when idle.
+returns it with a self-contained payload (including decrypted env vars at claim
+time only) and a one-time claim token. Empty list when idle.
+
+### `GET /agents/{id}/commands/{command_id}/status`
+
+Agent-authenticated cancellation check polled while a command runs. Returns
+`{"cancel_requested": bool}`.
 
 ### `POST /agents/{id}/commands/{command_id}/result`
 
 Agent-authenticated close-out of a claimed command; the claim token must
-match. `409` on a wrong or stale token.
+match. `409` on a wrong or stale token. If terminal events were dropped in
+transit, `/result` also reconciles non-terminal deployments to `success` or
+`failed` (redacting error text) and promotes any queued follower.
 
 ### `POST /agents/{id}/events`
 
 Agent-authenticated batch of deployment events (`deployment_started`,
 `stage_started`, `stage_completed`, `log`, `health_check_passed`,
-`health_check_failed`, `deployment_completed`, `deployment_failed`). Returns
-`{"accepted": N, "rejected": M}`; rejected events are logged server-side.
-Events never overwrite a terminal deployment status.
+`health_check_failed`, `dockerfile_generated`, `deployment_completed`,
+`deployment_failed`). Returns `{"accepted": N, "rejected": M}`; rejected events
+are logged server-side. Event text and errors are redacted against the app's
+environment secrets, incoming events renew the claimed command's lease, and
+terminal deployment statuses are never overwritten.
 
 ## Environments
 
@@ -315,28 +374,42 @@ Removes the variable. `404` when unset.
 
 `{"hostname": "app.example.com"}` → `201` with the domain in `pending`.
 
+### `GET /environments/{id}/domains`
+
+Lists domains attached to the environment with DNS `status`, `ssl_status`,
+`verified_at`, and `last_verification_error`.
+
 ### `POST /domains/{id}/verify`
 
 Verifies by DNS: the hostname must resolve to the server's IP. Returns
 `{"verified": bool, "message", "expected_ip", "resolved_ips"}` and updates the
 domain's `status`. Audited.
 
+### `DELETE /domains/{id}`
+
+`204`. Removes the domain from its environment. Audited as `domain.deleted`.
+
+Note: deployments currently merge environment variables and verified domains
+across all environments on an app until scoped `deploy --env NAME` targeting
+ships.
+
 ## Webhooks
 
 ### `POST /apps/{id}/webhook-secret`
 
-Mints the app's GitHub webhook signing secret. Shown once; stored encrypted.
-`201` with `{"webhook_secret": "whsec_...", "header": "X-Hub-Signature-256"}`.
+Mints or rotates the app's GitHub webhook signing secret. Shown once; stored
+encrypted. `201` with `{"webhook_secret": "whsec_...", "header": "X-Hub-Signature-256"}`.
 
 ### `POST /webhooks/github`
 
-Public GitHub webhook receiver. Verifies the `X-Hub-Signature-256` HMAC against
-the matching app's secret, deduplicates on `X-GitHub-Delivery` (replay
-protection), validates the repository, branch, and the app's auto-deploy flag,
-then creates a deployment carrying the push's commit SHA and message. Pushes
-arriving while another deployment is active are queued (spec §42) rather than
-rejected. Always answers `202` with a `webhook_result` of `deployed`, `queued`,
-`ignored`, or `rejected`.
+Public GitHub webhook receiver (1 MiB body cap). Matches exact repository
+owner/name and branch, verifies the `X-Hub-Signature-256` HMAC against the
+candidate app's secret, and rejects unsigned/unverified deliveries without
+writing to the database. Verified deliveries are atomically reserved by
+`X-GitHub-Delivery` (replay protection) before creating a deployment carrying
+the push's commit SHA and message. Pushes arriving while another deployment is
+active are queued (spec §42) rather than rejected. Always answers `202` with a
+`webhook_result` of `deployed`, `queued`, `ignored`, or `rejected`.
 
 ## Dashboard
 
@@ -348,8 +421,9 @@ Aggregated counts and recent activity for the current user.
 
 - `GET /metrics` — Prometheus text format: deployment totals per status,
   deployment duration sum/count, server and app gauges, and agent
-  online/total counts. Unauthenticated; front with proxy auth if you do not
-  want it exposed.
+  online/total counts. Open in development; returns `404` in production unless
+  `METRICS_TOKEN` is set, and requires `Authorization: Bearer <METRICS_TOKEN>`
+  (`401` otherwise).
 
 ## Health
 

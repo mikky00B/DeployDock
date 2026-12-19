@@ -175,10 +175,10 @@ function GridIcon() {
 const FEATURES: Array<{ icon: () => React.ReactNode; title: string; body: string }> = [
   { icon: AppsIcon, title: "Any VPS, over SSH", body: "Bring your own servers from any provider. Ubuntu, Debian, or anywhere Linux runs." },
   { icon: BoltIcon, title: "One-click deploys", body: "Trigger from the dashboard, on git push, or via the API. Cancel mid-deploy without leaving broken state." },
-  { icon: BarsIcon, title: "Live log streaming", body: "Tail deploy output and app logs in real time over SSE — from the dashboard or the CLI." },
+  { icon: BarsIcon, title: "Live log streaming", body: "Tail deploy output in real time over SSE — from the dashboard or during CLI deploys." },
   { icon: RefreshIcon, title: "Service status & restart", body: "See what's running and what's not. Restart a service and pull its recent journal logs from the panel." },
   { icon: RollbackIcon, title: "One-click rollback", body: "Every success is a checkpoint. Ship broke? Roll back to the last known-good release in one click." },
-  { icon: GridIcon, title: "Multi-app, multi-server", body: "Group apps by server or environment. Staging on one box, prod on another — one dashboard." },
+  { icon: GridIcon, title: "Multi-app, multi-server", body: "Manage apps across your servers, with per-app environments, encrypted variables, and DNS-verified domains." },
 ];
 
 const FAQ_ITEMS: Array<[string, string]> = [
@@ -196,7 +196,7 @@ const FAQ_ITEMS: Array<[string, string]> = [
   ],
   [
     "How does rollback work?",
-    "Rollback re-runs your deploy at the last successful commit as a new deployment. Docker apps rebuild the container and switch traffic only after the replacement passes its health check; systemd apps rebuild and restart the unit. Database migrations are never rolled back automatically.",
+    "Rollback re-runs your deploy at the last successful commit as a new deployment. Docker apps start the retained previous image (or rebuild if needed) and switch traffic only after the replacement passes its health check; systemd apps check out the previous commit and restart the unit. Database migrations are never rolled back automatically.",
   ],
   [
     "Is it really free?",
@@ -544,8 +544,7 @@ export function LandingPage() {
               The panel is optional.
             </h2>
             <p className="section-sub" style={{ marginBottom: 32 }}>
-              Everything DeployDock can do, the CLI can do too. Deploys, logs, rollbacks — scriptable from CI or your
-              laptop.
+              Deploys, status, logs, rollbacks, and MCP integration — scriptable from CI or your laptop.
             </p>
             <div className="cli-points">
               <div className="cli-point">
@@ -553,8 +552,8 @@ export function LandingPage() {
                   <CheckIcon />
                 </div>
                 <div>
-                  <h4>Scriptable everything</h4>
-                  <p>Every dashboard action is a CLI command. Wire it into your CI, cron, or a Makefile.</p>
+                  <h4>Scriptable deploys</h4>
+                  <p>Trigger projects, deploys, logs, and rollbacks from CI, cron, or a Makefile.</p>
                 </div>
               </div>
               <div className="cli-point">
@@ -652,8 +651,8 @@ export function LandingPage() {
               <h2>Free. Open source. Yours.</h2>
               <p>
                 Runs on the same hardware you&apos;re already paying for. No seat pricing, no build-minute pricing, no
-                vendor account holding your infrastructure hostage. Give your whole team one shared panel — every
-                deploy, restart, and rollback recorded in an audit trail — instead of sharing root SSH keys.
+                vendor account holding your infrastructure hostage. Run one control panel for all your servers — every
+                deploy, restart, and rollback recorded in an audit trail — instead of juggling ad-hoc SSH scripts.
               </p>
               <div style={{ marginTop: 28, display: "flex", gap: 10, flexWrap: "wrap" }}>
                 <a className="btn btn-primary" href="/docs" onClick={(event) => { event.preventDefault(); navigateTo("/docs"); }}>

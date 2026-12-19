@@ -6,13 +6,13 @@ const serverSteps = [
   "Create a dedicated non-root deploy user on the target VPS.",
   "Add the server in DeployDock with its host, SSH port, and deploy username.",
   "Copy the generated public key into the deploy user's authorized_keys file.",
-  "Run Test from the Servers page before registering apps.",
+  "Run Test from the Servers page, verify the scanned SSH host key fingerprint out of band, and confirm the pin before registering apps.",
 ];
 
 const appSteps = [
   "Choose Existing app when the app already lives on the server.",
   "Choose Bootstrap when you want DeployDock to generate setup commands first.",
-  "Keep production secrets in server-side env files.",
+  "Keep production secrets in server-side env files or DeployDock's encrypted, write-only environment variables.",
   "Save a deploy command that exits non-zero when the release should fail.",
   "Add a public healthcheck URL when the app exposes one.",
 ];
@@ -86,8 +86,8 @@ deploy ALL=(root) NOPASSWD: /usr/sbin/nginx -t`}</code>
         <section className="docs-card">
           <h3>4. Release checks</h3>
           <p>
-            A deployment succeeds when the command exits cleanly. A healthcheck URL gives DeployDock a second signal after
-            the command completes.
+            A deployment succeeds when the command exits cleanly. On the SSH bridge, a healthcheck URL is recorded for
+            reference; on the agent path, DeployDock actively probes it before switching traffic to the new container.
           </p>
           <div className="docs-callout">
             Use a real public URL such as https://app.example.com/api/v1/health/ when the app is behind Nginx.
@@ -104,9 +104,11 @@ deploy ALL=(root) NOPASSWD: /usr/sbin/nginx -t`}</code>
         </div>
         <p className="form-helper" style={{ maxWidth: 720, marginBottom: 22 }}>
           The installer checks for Docker and Compose, writes <code className="inline-code">backend/.env</code> with
-          generated secrets (never overwriting an existing one), and starts PostgreSQL, Redis, the API, and the web
-          panel. When it finishes, open <code className="inline-code">http://your-server:5173</code> and create an
-          account.
+          generated secrets (never overwriting an existing one), generates <code className="inline-code">POSTGRES_PASSWORD</code>{" "}
+          in <code className="inline-code">.env</code>, and starts PostgreSQL, Redis, the API, and the web panel. Pass{" "}
+          <code className="inline-code">DEPLOYDOCK_PUBLIC=1</code> on a public VPS to enable production mode. By default
+          ports bind to <code className="inline-code">127.0.0.1</code>; open{" "}
+          <code className="inline-code">http://127.0.0.1:5173</code> and create an account.
         </p>
         <div className="docs-command-grid">
           <article className="plan-section">
@@ -171,7 +173,7 @@ docker compose up -d --build`}</code>
               <h3>Install</h3>
             </div>
             <p>
-              The CLI ships in this repository and builds with any Go 1.22+ toolchain. On the machine you develop from:
+              The CLI ships in this repository and builds with any Go 1.26+ toolchain. On the machine you develop from:
             </p>
             <pre className="command-snippet">
               <code>{`git clone https://github.com/mikky00B/DeployDock.git
@@ -288,8 +290,9 @@ health:
               <h3>Install the agent on a VPS</h3>
             </div>
             <p>
-              The agent executes deployments on the server itself: Docker builds, health checks, nginx. Build it from
-              the same repository and register it against a server you already added:
+              The agent executes deployments on the server itself: Docker builds (auto-generating a Dockerfile for Go,
+              Node, FastAPI, Django, or static sites if none exists), health checks, and Caddy (automatic TLS when
+              installed) or nginx. Build it from the same repository and register it against a server you already added:
             </p>
             <pre className="command-snippet">
               <code>{`go build -o deploydock-agent ./go/cmd/deploydock-agent
@@ -342,7 +345,7 @@ sudo ./deploydock-agent run
         </div>
         <div className="docs-check-grid">
           <CheckItem title="Keys" body="Use generated per-server keys or rotate manually uploaded keys on a schedule." />
-          <CheckItem title="Secrets" body="Keep app secrets in server env files, not in deploy commands." />
+          <CheckItem title="Secrets" body="Keep app secrets in server env files or DeployDock's encrypted environment variables — never in deploy commands." />
           <CheckItem title="Services" body="Store systemd service names so status, restart, and journal logs work." />
           <CheckItem title="Rollback" body="Confirm the repository history and app migrations support rollback before relying on it." />
         </div>

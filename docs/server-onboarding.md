@@ -32,10 +32,11 @@ generated has never existed anywhere else.
 
 ## 4. Pin the host key
 
-Press **Test connection**. On the first successful connection DeployDock pins
-the SSH host key the server presented and shows its fingerprint.
+Press **Test connection** (or scan the host key from the server detail page).
+If no key is pinned yet, DeployDock scans the SSH host key the server presented
+and displays its fingerprint **without trusting it**.
 
-**Verify that fingerprint before you trust it.** On a machine you trust:
+**Verify that fingerprint before you confirm the pin.** On a machine you trust:
 
 ```bash
 ssh-keyscan -t ed25519 your-server.example.com | ssh-keygen -lf -
@@ -109,7 +110,7 @@ you test, so a mistake does not lock you out.
 | --- | --- |
 | `Could not read a host key from host:port` | The server is unreachable, SSH is on another port, or a firewall is dropping the connection |
 | `Host key ... does not match the pinned key` | The server changed, or the connection is being intercepted. Verify out of band before re-pinning |
-| `No host key is pinned for this server` | Run a connection test first; it pins the key |
+| `No host key is pinned for this server` | Scan the host key and explicitly confirm the pin after verifying its fingerprint out of band |
 | `authentication failed` | The generated public key is not in `authorized_keys`, or its permissions are wrong (`700` on `.ssh`, `600` on the file) |
 | Deploy fails only on `sudo systemctl` | The sudoers entry is missing or does not match the command exactly, including the full binary path |
 
