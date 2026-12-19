@@ -10,11 +10,15 @@ import logging
 import re
 import secrets
 import uuid
+from contextlib import suppress
 from datetime import UTC, datetime, timedelta
+from typing import Any, cast
 
 from sqlalchemy import exists, select, update
+from sqlalchemy.engine import CursorResult
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import aliased
 
 from app.core.config import Settings, get_settings
 from app.models import (
@@ -216,7 +220,7 @@ async def claim_next_command(
                 claimed_at=datetime.now(UTC),
             )
         )
-        if claimed.rowcount == 1:
+        if cast(CursorResult[Any], claimed).rowcount == 1:
             await session.commit()
             await session.refresh(command)
             return command, claim_token
@@ -303,6 +307,67 @@ async def complete_command(
 
     if command.deployment_id:
         deployment = await session.get(Deployment, command.deployment_id)
+        if deployment is not None and deployment.status not in TERMINAL_DEPLOYMENT_STATUSES:
+            from app.core.redaction import redact_text
+            from app.services.deployment_events import deployment_event_bus
+            from app.services.email_service import notify_deployment_result
+            from app.services.environment_service import merged_app_variables
+
+            now = datetime.now(UTC)
+            deployment.finished_at = now
+            if deployment.started_at is not None:
+                deployment.duration_seconds = max(
+                    0,
+                    int((now - _as_utc(deployment.started_at)).total_seconds()),
+                )
+            owner = await session.get(User, deployment.owner_id)
+            if succeeded:
+                deployment.status = DeploymentStatus.success
+                deployment.exit_code = 0
+                log_line = "Deployment succeeded (reconciled from agent command result)"
+                audit_action = "deployment.succeeded"
+                audit_meta = {"app_id": str(deployment.app_id), "reconciled": True}
+            else:
+                app = await session.get(App, deployment.app_id)
+                env = (
+                    await merged_app_variables(session, app=app, settings=get_settings())
+                    if app is not None
+                    else {}
+                )
+                secret_values = [value for value in env.values() if value and len(value) >= 4]
+                safe_error = (
+                    redact_text(error_message, secret_values)
+                    if error_message
+                    else "Deployment failed on agent"
+                )
+                deployment.status = DeploymentStatus.failed
+                deployment.exit_code = 1
+                deployment.error_message = safe_error
+                log_line = f"Deployment failed: {safe_error}"
+                audit_action = "deployment.failed"
+                audit_meta = {"app_id": str(deployment.app_id), "error": safe_error, "reconciled": True}
+            session.add(
+                DeploymentLog(
+                    deployment_id=deployment.id,
+                    stream=DeploymentLogStream.system,
+                    line=log_line,
+                    sequence=await _next_sequence(session, deployment.id),
+                )
+            )
+            if owner is not None:
+                session.add(
+                    AuditLog(
+                        owner_id=owner.id,
+                        action=audit_action,
+                        entity_type="deployment",
+                        entity_id=str(deployment.id),
+                        metadata_json=audit_meta,
+                    )
+                )
+            await session.commit()
+            deployment_event_bus.notify(deployment.id)
+            with suppress(Exception):  # noqa: BLE001 - email must not break result ack
+                await notify_deployment_result(session, deployment_id=deployment.id)
         if deployment is not None and deployment.status in TERMINAL_DEPLOYMENT_STATUSES:
             promoted = await promote_next_queued_deployment(session, app_id=deployment.app_id)
             if promoted is not None:
@@ -409,15 +474,16 @@ async def promote_stuck_queued(session: AsyncSession) -> int:
     """
     from app.services.deployment_events import deployment_event_bus
 
+    other = aliased(Deployment)
     stranded = await session.execute(
         select(Deployment)
         .where(
             Deployment.status == DeploymentStatus.queued,
             ~exists(
                 select(1).where(
-                    Deployment.app_id == Deployment.app_id,
-                    Deployment.status.in_(DISPATCHABLE_DEPLOYMENT_STATUSES),
-                ).correlate(Deployment)
+                    other.app_id == Deployment.app_id,
+                    other.status.in_(DISPATCHABLE_DEPLOYMENT_STATUSES),
+                )
             ),
         )
         .order_by(Deployment.created_at.asc())
@@ -433,6 +499,7 @@ async def promote_stuck_queued(session: AsyncSession) -> int:
         if promoted is not None:
             promoted_count += 1
             deployment_event_bus.notify(promoted.id)
+            await dispatch_deployment(session, deployment=promoted)
     return promoted_count
 
 

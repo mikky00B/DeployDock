@@ -135,6 +135,7 @@ class AppRead(BaseModel):
     memory_limit: str | None
     current_commit: str | None
     last_successful_commit: str | None
+    webhook_secret_set: bool = False
     created_at: datetime
     updated_at: datetime
 

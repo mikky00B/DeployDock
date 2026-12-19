@@ -66,6 +66,37 @@ async def delivery_already_processed(session: AsyncSession, *, delivery_id: str)
     return result.scalar_one_or_none() is not None
 
 
+async def reserve_delivery(
+    session: AsyncSession,
+    *,
+    app_id: uuid.UUID | None,
+    delivery_id: str,
+    event: str,
+    action: str | None,
+) -> WebhookDelivery | None:
+    """Atomically reserve a delivery id before creating a deployment.
+
+    Returns None when another concurrent request already claimed the same
+    delivery id — the database unique constraint settles the race.
+    """
+    delivery = WebhookDelivery(
+        app_id=app_id,
+        delivery_id=delivery_id,
+        event=event,
+        action=action,
+        result=WebhookDeliveryResult.deployed,
+        detail="processing",
+    )
+    session.add(delivery)
+    try:
+        await session.commit()
+    except IntegrityError:
+        await session.rollback()
+        return None
+    await session.refresh(delivery)
+    return delivery
+
+
 async def record_delivery(
     session: AsyncSession,
     *,

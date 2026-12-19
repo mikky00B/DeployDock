@@ -295,9 +295,27 @@ async def verify_domain(
     )
 
 
+async def delete_domain(
+    session: AsyncSession,
+    *,
+    domain: Domain,
+    current_user: User,
+) -> None:
+    await create_audit_log(
+        session,
+        current_user=current_user,
+        action="domain.deleted",
+        entity_type="domain",
+        entity_id=domain.id,
+        metadata={"hostname": domain.hostname},
+    )
+    await session.delete(domain)
+    await session.commit()
+
+
 def _resolve(host: str) -> set[str]:
     try:
         infos = socket.getaddrinfo(host, None, proto=socket.IPPROTO_TCP)
     except OSError:
         return set()
-    return {info[4][0] for info in infos}
+    return {str(info[4][0]) for info in infos}

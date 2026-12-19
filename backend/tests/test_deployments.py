@@ -484,3 +484,64 @@ def test_ssh_deploy_passes_env_separately_and_redacts_output(deployment_client) 
     assert any(REDACTED in line for line in lines)
     for line in lines:
         assert "canary-secret-string" not in line
+
+
+def test_ssh_deploy_redacts_error_message_and_exception_audit(deployment_client) -> None:
+    from app.core.redaction import REDACTED
+
+    client = deployment_client
+    headers = auth_headers(client, "owner@example.com")
+    app_record = create_app(client, headers)
+
+    environment = client.post(
+        f"/api/v1/apps/{app_record['id']}/environments",
+        json={"name": "production", "server_id": app_record["server_id"], "auto_deploy": True},
+        headers=headers,
+    ).json()
+    client.put(
+        f"/api/v1/environments/{environment['id']}/variables/API_TOKEN",
+        json={"key": "API_TOKEN", "value": "super-secret-token-xyz"},
+        headers=headers,
+    )
+
+    class FailingSecretSSH:
+        async def run_command(self, *, command: str, env=None, **_):
+            if "git pull" in command:
+                return SSHCommandResult(
+                    exit_code=1,
+                    stdout="",
+                    stderr="auth failed for super-secret-token-xyz",
+                )
+            return SSHCommandResult(exit_code=0, stdout="abc123", stderr="")
+
+    app.dependency_overrides[get_ssh_service] = lambda: FailingSecretSSH()
+    failed = client.post(f"/api/v1/apps/{app_record['id']}/deploy", headers=headers).json()
+    failed_detail = client.get(f"/api/v1/deployments/{failed['id']}", headers=headers).json()
+    assert failed_detail["status"] == DeploymentStatus.failed.value
+    assert REDACTED in failed_detail["error_message"]
+    assert "super-secret-token-xyz" not in failed_detail["error_message"]
+    for log in failed_detail["logs"]:
+        assert "super-secret-token-xyz" not in log["line"]
+
+    class RaisingSecretSSH:
+        async def run_command(self, *, command: str, env=None, **_):
+            if "git pull" in command:
+                raise RuntimeError("boom super-secret-token-xyz")
+            return SSHCommandResult(exit_code=0, stdout="abc123", stderr="")
+
+    app.dependency_overrides[get_ssh_service] = lambda: RaisingSecretSSH()
+    crashed = client.post(f"/api/v1/apps/{app_record['id']}/deploy", headers=headers).json()
+    crashed_detail = client.get(f"/api/v1/deployments/{crashed['id']}", headers=headers).json()
+    assert crashed_detail["status"] == DeploymentStatus.failed.value
+    assert REDACTED in crashed_detail["error_message"]
+    assert "super-secret-token-xyz" not in crashed_detail["error_message"]
+    for log in crashed_detail["logs"]:
+        assert "super-secret-token-xyz" not in log["line"]
+
+    async def _audit_rows():
+        async with client.async_session() as session:
+            return list((await session.execute(select(AuditLog))).scalars().all())
+
+    audits = client.portal.start_task_soon(_audit_rows).result(timeout=10)
+    for row in audits:
+        assert "super-secret-token-xyz" not in str(row.metadata_json)

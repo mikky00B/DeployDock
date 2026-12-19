@@ -7,9 +7,10 @@ import type { DeployableApp } from "../../types/app";
 type Props = {
   token: string;
   app: DeployableApp;
+  onSecretMinted?: () => void;
 };
 
-export function AppWebhookPanel({ token, app }: Props) {
+export function AppWebhookPanel({ token, app, onSecretMinted }: Props) {
   const [secret, setSecret] = useState<string | null>(null);
   const [header, setHeader] = useState("X-Hub-Signature-256");
   const [error, setError] = useState<string | null>(null);
@@ -18,11 +19,11 @@ export function AppWebhookPanel({ token, app }: Props) {
   const [urlCopied, setUrlCopied] = useState(false);
   const [secretCopied, setSecretCopied] = useState(false);
   const webhookUrl = githubWebhookUrl();
+  const hasSecret = app.webhook_secret_set || secret !== null;
 
   async function handleMint() {
-    const rotating = secret !== null;
     const confirmed = window.confirm(
-      rotating
+      hasSecret
         ? "Rotate this app's GitHub webhook secret? The previous secret stops working immediately."
         : "Generate a GitHub webhook secret for this app? You will see it once.",
     );
@@ -34,6 +35,7 @@ export function AppWebhookPanel({ token, app }: Props) {
       const minted = await createWebhookSecret(token, app.id);
       setSecret(minted.webhook_secret);
       setHeader(minted.header);
+      onSecretMinted?.();
       setNotice("Secret shown once. Paste it into GitHub now; DeployDock will not display it again.");
     } catch (mintError) {
       setError(mintError instanceof Error ? mintError.message : "Could not mint webhook secret");
@@ -85,15 +87,15 @@ export function AppWebhookPanel({ token, app }: Props) {
         <div><dt>Signature header</dt><dd>{header}</dd></div>
         <div><dt>Repository</dt><dd>{app.repository_url}</dd></div>
         <div><dt>Branch</dt><dd>{app.branch}</dd></div>
+        <div><dt>Secret status</dt><dd>{hasSecret ? "Configured" : "Not configured"}</dd></div>
       </dl>
 
       <p className="field-helper">
-        The path is shared across apps. HMAC plus an exact repo match selects this app. The API does not
-        currently report whether a secret is already stored — generating again rotates it.
+        The path is shared across apps. HMAC plus an exact repo match selects this app.
       </p>
 
       <button className="primary-inline-button" disabled={isMinting} type="button" onClick={() => void handleMint()}>
-        {isMinting ? "Generating" : secret ? "Rotate secret" : "Generate webhook secret"}
+        {isMinting ? "Generating" : hasSecret ? "Rotate webhook secret" : "Generate webhook secret"}
       </button>
 
       {secret ? (

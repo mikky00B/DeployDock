@@ -135,13 +135,15 @@ class SSHService:
                         f"export {shlex.quote(key_)}={shlex.quote(value)}\n"
                         for key_, value in env.items()
                     )
-                    async with connection.start_sftp() as sftp:
+                    async with connection.start_sftp_client() as sftp:
                         async with sftp.open(env_path, "w") as env_file:
                             await env_file.write(body)
                         await sftp.chmod(env_path, 0o600)
+                    quoted_env_path = shlex.quote(env_path)
                     command = (
-                        f"set -a\n. {shlex.quote(env_path)}\nset +a\n"
-                        f"{command}\nrm -f {shlex.quote(env_path)}"
+                        f"trap 'rm -f {quoted_env_path}' EXIT\n"
+                        f"set -a\n. {quoted_env_path}\nset +a\n"
+                        f"{command}"
                     )
                 result = await connection.run(command, check=False, timeout=timeout_seconds)
         except asyncssh.HostKeyNotVerifiable as exc:

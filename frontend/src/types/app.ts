@@ -15,6 +15,7 @@ export type DeployableApp = {
   memory_limit: string | null;
   current_commit: string | null;
   last_successful_commit: string | null;
+  webhook_secret_set: boolean;
   created_at: string;
   updated_at: string;
 };

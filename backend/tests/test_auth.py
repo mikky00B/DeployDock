@@ -176,6 +176,45 @@ def test_login_rate_limits_repeated_invalid_passwords(auth_client) -> None:
     assert limited_response.json()["detail"] == "Too many failed login attempts. Try again shortly."
 
 
+def test_successful_login_clears_account_buckets_only(auth_client) -> None:
+    client, _ = auth_client
+    client.post(
+        "/api/v1/auth/register",
+        json={
+            "email": "owner@example.com",
+            "password": "strong-password",
+            "full_name": "Deploy Owner",
+        },
+    )
+
+    for _ in range(4):
+        bad = client.post(
+            "/api/v1/auth/login",
+            json={"email": "owner@example.com", "password": "wrong-password"},
+        )
+        assert bad.status_code == 401
+
+    good = client.post(
+        "/api/v1/auth/login",
+        json={"email": "owner@example.com", "password": "strong-password"},
+    )
+    assert good.status_code == 200
+
+    # Account buckets were cleared so 4 more failures are allowed (not 429 on #2).
+    for _ in range(4):
+        bad = client.post(
+            "/api/v1/auth/login",
+            json={"email": "owner@example.com", "password": "wrong-password"},
+        )
+        assert bad.status_code == 401
+
+    # The IP bucket kept all 8 prior failures (4 before + 4 after success).
+    backend = rate_limit.login_rate_limiter.backend
+    ip_keys = [k for k in backend._attempts if k.startswith("ip:")]
+    assert len(ip_keys) == 1
+    assert len(backend._attempts[ip_keys[0]]) == 8
+
+
 def test_me_rejects_unauthenticated_user(auth_client) -> None:
     client, _ = auth_client
 

@@ -229,6 +229,16 @@ def test_domains_add_and_verify_dns(env_client, monkeypatch) -> None:
     listing = client.get(f"/api/v1/environments/{environment['id']}/domains", headers=headers)
     assert [d["hostname"] for d in listing.json()] == ["watchdog.example.com"]
 
+    # Another user cannot delete the domain.
+    other = auth_headers(client, "other-domain@example.com")
+    assert client.delete(f"/api/v1/domains/{domain['id']}", headers=other).status_code == 404
+
+    # Owner deletes the domain cleanly.
+    deleted = client.delete(f"/api/v1/domains/{domain['id']}", headers=headers)
+    assert deleted.status_code == 204
+    assert client.get(f"/api/v1/environments/{environment['id']}/domains", headers=headers).json() == []
+    assert client.delete(f"/api/v1/domains/{domain['id']}", headers=headers).status_code == 404
+
 
 def test_endpoints_require_authentication(env_client) -> None:
     client = env_client

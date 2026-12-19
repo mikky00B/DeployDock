@@ -253,7 +253,15 @@ export function AppDetailPage({ appId }: { appId: string }) {
         ) : null}
 
         {tab === "webhook" && token ? (
-          <AppWebhookPanel token={token} app={deployableApp} />
+          <AppWebhookPanel
+            token={token}
+            app={deployableApp}
+            onSecretMinted={() => {
+              setData((current) =>
+                current ? { ...current, app: { ...current.app, webhook_secret_set: true } } : current,
+              );
+            }}
+          />
         ) : null}
       </section>
       {tab === "operations" ? (

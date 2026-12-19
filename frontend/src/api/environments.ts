@@ -75,3 +75,10 @@ export function verifyDomain(token: string, domainId: string) {
     token,
   });
 }
+
+export function deleteDomain(token: string, domainId: string) {
+  return apiClient.request<void>(`/api/v1/domains/${domainId}`, {
+    method: "DELETE",
+    token,
+  });
+}

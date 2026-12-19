@@ -3,6 +3,7 @@ import { useEffect, useState, type FormEvent } from "react";
 import {
   addDomain,
   createEnvironment,
+  deleteDomain,
   deleteEnvironment,
   listDomains,
   listEnvironments,
@@ -50,6 +51,7 @@ export function AppEnvironmentPanel({ token, app, servers }: Props) {
   const [hostname, setHostname] = useState("");
   const [isAddingDomain, setIsAddingDomain] = useState(false);
   const [verifyingId, setVerifyingId] = useState<string | null>(null);
+  const [deletingDomainId, setDeletingDomainId] = useState<string | null>(null);
   const [verifyResult, setVerifyResult] = useState<DomainVerifyResult | null>(null);
 
   const serverName = servers.find((server) => server.id === app.server_id)?.name ?? app.server_id;
@@ -221,6 +223,24 @@ export function AppEnvironmentPanel({ token, app, servers }: Props) {
     }
   }
 
+  async function handleDeleteDomain(domain: AppDomain) {
+    const confirmed = window.confirm(`Remove domain "${domain.hostname}" from this environment?`);
+    if (!confirmed) return;
+    setError(null);
+    setNotice(null);
+    setDeletingDomainId(domain.id);
+    try {
+      await deleteDomain(token, domain.id);
+      setDomains((current) => current.filter((item) => item.id !== domain.id));
+      setVerifyResult(null);
+      setNotice(`${domain.hostname} removed`);
+    } catch (deleteError) {
+      setError(deleteError instanceof Error ? deleteError.message : "Could not remove domain");
+    } finally {
+      setDeletingDomainId(null);
+    }
+  }
+
   return (
     <section className="nested-section" aria-labelledby="environments-title">
       <div className="section-heading">
@@ -388,10 +408,18 @@ export function AppEnvironmentPanel({ token, app, servers }: Props) {
                 <button
                   className="secondary-button"
                   type="button"
-                  disabled={verifyingId === domain.id}
+                  disabled={verifyingId === domain.id || deletingDomainId === domain.id}
                   onClick={() => void handleVerify(domain)}
                 >
                   {verifyingId === domain.id ? "Verifying" : "Verify DNS"}
+                </button>
+                <button
+                  className="danger-button"
+                  type="button"
+                  disabled={deletingDomainId === domain.id || verifyingId === domain.id}
+                  onClick={() => void handleDeleteDomain(domain)}
+                >
+                  {deletingDomainId === domain.id ? "Removing" : "Remove"}
                 </button>
               </li>
             ))}

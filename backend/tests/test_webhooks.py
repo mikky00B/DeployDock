@@ -309,3 +309,76 @@ def test_repository_matching_is_exact_not_substring(webhook_client) -> None:
     response = deliver(client, secret, push_payload("evil/watchdog-lookalike"))
     assert response.json()["webhook_result"] == "ignored"
     assert response.json()["reason"] == "no matching app"
+
+
+def test_prereserved_delivery_skips_handle_push(webhook_client, monkeypatch) -> None:
+    from app.api.v1 import webhooks as webhooks_module
+    from app.models import WebhookDelivery, WebhookDeliveryResult
+
+    client = webhook_client
+    headers = auth_headers(client, "owner@example.com")
+    application, secret = setup_webhook_app(client, headers)
+
+    async def _seed_delivery():
+        async with client.async_session() as session:
+            session.add(
+                WebhookDelivery(
+                    app_id=uuid.UUID(application["id"]),
+                    delivery_id="d-raced",
+                    event="push",
+                    action="push",
+                    result=WebhookDeliveryResult.deployed,
+                    detail="processing",
+                )
+            )
+            await session.commit()
+
+    client.portal.start_task_soon(_seed_delivery).result(timeout=10)
+
+    called = False
+
+    async def _fail_if_called(*args, **kwargs):
+        nonlocal called
+        called = True
+        raise AssertionError("handle_push must not run for an already-reserved delivery")
+
+    monkeypatch.setattr(webhooks_module, "handle_push", _fail_if_called)
+
+    response = deliver(client, secret, push_payload("example/watchdog"), delivery_id="d-raced")
+    assert response.status_code == 202
+    assert response.json() == {"webhook_result": "ignored", "reason": "delivery already processed"}
+    assert called is False
+    deployments = client.portal.start_task_soon(lambda: _deployments(client)).result(timeout=10)
+    assert deployments == []
+
+
+def test_app_read_reports_webhook_secret_set_without_exposing_secret(webhook_client) -> None:
+    client = webhook_client
+    headers = auth_headers(client, "owner@example.com")
+    server = client.post(
+        "/api/v1/servers",
+        json={"name": "Prod", "host": "203.0.113.10", "port": 22, "username": "deploy", "private_key": TEST_PRIVATE_KEY},
+        headers=headers,
+    ).json()
+    application = client.post(
+        "/api/v1/apps",
+        json={
+            "name": "Watchdog",
+            "server_id": server["id"],
+            "repository_url": "https://github.com/example/watchdog.git",
+            "branch": "main",
+            "app_path": "/opt/watchdog",
+            "deploy_command": "make build",
+        },
+        headers=headers,
+    ).json()
+    assert application["webhook_secret_set"] is False
+
+    minted = client.post(f"/api/v1/apps/{application['id']}/webhook-secret", headers=headers)
+    assert minted.status_code == 201
+    secret = minted.json()["webhook_secret"]
+
+    fetched = client.get(f"/api/v1/apps/{application['id']}", headers=headers)
+    assert fetched.status_code == 200
+    assert fetched.json()["webhook_secret_set"] is True
+    assert secret not in fetched.text

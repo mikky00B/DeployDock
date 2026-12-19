@@ -71,3 +71,27 @@ func assertNoTempFiles(t *testing.T, dir string) {
 		}
 	}
 }
+
+func TestConfigureRejectsUnsafeAppNameAndDomains(t *testing.T) {
+	dir := t.TempDir()
+	m := failingValidate(t, dir)
+
+	cases := []engine.ProxyConfig{
+		{AppName: "../evil", Port: 8080},
+		{AppName: "sub/app", Port: 8080},
+		{AppName: "app", Port: 8080, Domains: []string{"example.com; return 200;"}},
+		{AppName: "app", Port: 8080, Domains: []string{"example.com {\n}"}},
+	}
+	for _, cfg := range cases {
+		if err := m.Configure(context.Background(), cfg); err == nil {
+			t.Errorf("Configure(%+v) succeeded, want validation error", cfg)
+		}
+	}
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		t.Fatalf("read conf dir: %v", err)
+	}
+	if len(entries) != 0 {
+		t.Errorf("expected no files written on invalid config, got %v", entries)
+	}
+}
