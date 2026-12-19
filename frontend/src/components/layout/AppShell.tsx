@@ -61,7 +61,7 @@ export function AppShell({ activeRoute, children }: AppShellProps) {
             <p className="eyebrow">DeployDock</p>
             <p className="topbar-title">{routeTitle(activeRoute)}</p>
           </div>
-          <p className="topbar-copy">Self-hosted deployment control for existing VPS apps.</p>
+          <p className="topbar-copy">Self-hosted VPS deployment control — SSH bridge and Go agent.</p>
           <div className="account-menu">
             <span>{user?.email}</span>
             <button className="secondary-button" type="button" disabled={isSigningOut} onClick={() => void handleSignOut()}>

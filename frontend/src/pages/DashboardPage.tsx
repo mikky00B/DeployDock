@@ -76,7 +76,7 @@ export function DashboardPage() {
         <SummaryCard
           label="Connected servers"
           value={`${dashboard.summary.connected_servers}/${dashboard.summary.total_servers}`}
-          helper="Infrastructure reachable by DeployDock"
+          helper="Servers passing SSH connection checks"
           tone={
             dashboard.summary.total_servers > 0 && dashboard.summary.connected_servers === dashboard.summary.total_servers
               ? "success"
@@ -85,8 +85,8 @@ export function DashboardPage() {
                 : "neutral"
           }
         />
-        <SummaryCard label="Apps deployed" value={`${dashboard.summary.deployed_apps}/${dashboard.summary.total_apps}`} helper="Registered server apps" />
-        <SummaryCard label="Recent failures" value={String(dashboard.summary.recent_failures)} helper="in last 7 days" tone={dashboard.summary.recent_failures > 0 ? "danger" : "success"} />
+        <SummaryCard label="Apps deployed" value={`${dashboard.summary.deployed_apps}/${dashboard.summary.total_apps}`} helper="Apps with a successful deployment" />
+        <SummaryCard label="Recent failures" value={String(dashboard.summary.recent_failures)} helper="In the last 7 days" tone={dashboard.summary.recent_failures > 0 ? "danger" : "success"} />
       </section>
 
       <section className="dashboard-panels">
@@ -144,7 +144,7 @@ export function DashboardPage() {
             <button className="activity-row" key={app.id} type="button" onClick={() => navigateTo(`/apps/${app.id}`)}>
               <div>
                 <strong>{app.name}</strong>
-                <span>{app.service_name ?? "No service"} · <CodeValue value={app.last_successful_commit} /></span>
+                <span>{app.service_name ?? "No systemd service"} · <CodeValue value={app.last_successful_commit} /></span>
               </div>
             </button>
           ))}

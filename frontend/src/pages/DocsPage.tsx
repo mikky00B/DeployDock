@@ -54,8 +54,8 @@ export function DocsPage() {
           <p className="eyebrow">Operator guide</p>
           <h1 id="docs-title">Deploy existing VPS apps without changing your runtime</h1>
           <p>
-            DeployDock connects to your servers over SSH, runs the commands you configure, streams logs, records deployment
-            history, and leaves your app structure, proxy, SSL, and secrets under your control.
+            DeployDock automates deploys over SSH with nothing to install, or runs an outbound-only Go agent for Docker
+            builds and health-gated traffic switching — keeping your servers, proxy, SSL, and secrets under your control.
           </p>
         </div>
         <div className="docs-actions">
@@ -297,10 +297,10 @@ health:
             <pre className="command-snippet">
               <code>{`go build -o deploydock-agent ./go/cmd/deploydock-agent
 
-# 1. Mint a registration token (from your dashboard account):
+# 1. Mint a registration token (or use the Agent button on the Servers page):
 curl -X POST http://127.0.0.1:8000/api/v1/agents/registration-tokens \\
   -H "Authorization: Bearer $DEPLOYDOCK_TOKEN" \\
-  -H "Content-Type: application/json" -d '{}'
+  -H "Content-Type: application/json" -d '{"server_id":"<SERVER_UUID>"}'
 
 # 2. On the VPS, register and run (outbound-only, no open ports):
 sudo ./deploydock-agent register \\
@@ -346,7 +346,7 @@ sudo ./deploydock-agent run
         <div className="docs-check-grid">
           <CheckItem title="Keys" body="Use generated per-server keys or rotate manually uploaded keys on a schedule." />
           <CheckItem title="Secrets" body="Keep app secrets in server env files or DeployDock's encrypted environment variables — never in deploy commands." />
-          <CheckItem title="Services" body="Store systemd service names so status, restart, and journal logs work." />
+          <CheckItem title="Services" body="Store systemd service names for SSH status, restart, and journal logs; for agent deploys, set the container port instead." />
           <CheckItem title="Rollback" body="Confirm the repository history and app migrations support rollback before relying on it." />
         </div>
       </section>

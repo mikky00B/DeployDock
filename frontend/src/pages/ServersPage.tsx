@@ -83,7 +83,11 @@ export function ServersPage() {
       setServers((current) => [created, ...current]);
       setCreatedPublicKey(created.public_ssh_key);
       setCreatedUsername(created.username);
-      setNotice("Server added. Copy the generated public key to the target server, then test the connection.");
+      setNotice(
+        created.public_ssh_key
+          ? "Server added. Copy the generated public key to the target server, then test the connection."
+          : "Server added with your uploaded key. Run Test to scan and confirm its SSH host key.",
+      );
       setForm(emptyServerForm);
     } catch (submitError) {
       setError(submitError instanceof Error ? submitError.message : "Could not create server");
@@ -95,7 +99,7 @@ export function ServersPage() {
   async function handleDelete(server: Server) {
     if (!token) return;
     const confirmed = window.confirm(
-      `Delete server "${server.name}"? Apps registered on it stop being deployable; the server itself is never modified.`,
+      `Delete server "${server.name}"? All apps and deployment history registered on it in DeployDock will also be deleted; the remote server itself is never modified.`,
     );
     if (!confirmed) return;
     setError(null);
@@ -180,7 +184,7 @@ export function ServersPage() {
                   </a>
                   <p>{server.username}@{server.host}:{server.port}</p>
                   {server.known_host_key_fingerprint ? null : (
-                    <p className="field-helper">Host key not pinned — test the connection to pin it.</p>
+                    <p className="field-helper">Host key not pinned — run Test to scan and confirm its fingerprint.</p>
                   )}
                 </div>
                 <StatusBadge label={server.status} tone={serverStatusTone(server.status)} />
@@ -399,13 +403,13 @@ export function ServerDetailPage({ serverId }: { serverId: string }) {
                 <>
                   <code className="inline-code">{server.known_host_key_fingerprint}</code>
                   <span className="field-helper">
-                    Pinned {formatDateTime(server.known_host_key_pinned_at)}. Compare it against
+                    Pinned {formatDateTime(server.known_host_key_pinned_at)}. Compare it against{" "}
                     <code className="inline-code">ssh-keyscan {server.host}</code> run on a machine you trust.
                   </span>
                 </>
               ) : (
                 <span className="field-helper">
-                  Not pinned yet. Test the connection to pin the host key this server presents.
+                  Not pinned yet. Run Test connection to scan and confirm the fingerprint before pinning.
                 </span>
               )}
             </dd>
@@ -545,7 +549,7 @@ function AgentTokenPanel({ token, serverName }: { token: string; serverName: str
 
   return (
     <section className="key-panel" aria-label="Agent registration token">
-      <h3>Register an agent on this server</h3>
+      <h3>Register an agent on {serverName}</h3>
       <p>
         One-time token, expires in 15 minutes. Build <code className="inline-code">deploydock-agent</code> from the
         repository (<code className="inline-code">go build -o deploydock-agent ./go/cmd/deploydock-agent</code>), copy
@@ -568,8 +572,8 @@ function AgentTokenPanel({ token, serverName }: { token: string; serverName: str
         <code className="inline-code">sudo ./deploydock-agent run</code> starts heartbeats and agent-driven deploys.
       </p>
       <p className="field-helper">
-        Prefer your AI agent? Run <code className="inline-code">deploydock mcp setup</code> on your machine, then say{" "}
-        <i>"deploy to {serverName}"</i> — the agent handles the rest.
+        Prefer your AI agent? Run <code className="inline-code">deploydock mcp setup</code> on your machine, then ask
+        it to list your servers, deploy an app, check logs, or roll back.
       </p>
     </section>
   );

@@ -104,10 +104,10 @@ export function LoginPage() {
           workspace.
         </p>
         <div className="auth-proof-grid" aria-label="Deployment workflow highlights">
-          <span>SSH deploys</span>
-          <span>Service restarts</span>
+          <span>SSH &amp; agent deploys</span>
+          <span>Live log streams</span>
+          <span>Rollbacks</span>
           <span>Audit trail</span>
-          <span>Health checks</span>
         </div>
       </section>
       <section className="auth-panel" aria-labelledby="login-title">
