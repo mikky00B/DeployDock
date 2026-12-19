@@ -37,6 +37,9 @@ docs/system-design/
 design_handoff_deploydock_landing/
 
 # Local notes and scratch output (not for the repo)
+review_discussion.md
+archive/
 presentsummery.txt
 deploydock-hardening.patch
+*.patch
 deploydock.exe
