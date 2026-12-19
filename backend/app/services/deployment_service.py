@@ -415,7 +415,7 @@ async def fail_orphaned_deployments(
     cutoff = datetime.now(UTC) - timedelta(seconds=older_than_seconds)
     result = await session.execute(
         select(Deployment).where(
-            Deployment.status.in_(ACTIVE_DEPLOYMENT_STATUSES),
+            Deployment.status.in_(DISPATCHABLE_DEPLOYMENT_STATUSES),
             func.coalesce(Deployment.last_progress_at, Deployment.created_at) <= cutoff,
         )
     )

@@ -16,7 +16,7 @@ Ingestion is defensive by design:
 
 import logging
 import uuid
-from collections.abc import Callable
+from collections.abc import Awaitable, Callable
 from datetime import UTC, datetime
 
 from sqlalchemy import func, select, update
@@ -130,7 +130,8 @@ async def ingest_events(
             batch[deployment.id] = (deployment, next_sequence)
 
         stored_deployment, next_sequence = batch[deployment.id]
-        handler = _HANDLERS.get(event.get("type"))
+        event_type = event.get("type")
+        handler = _HANDLERS.get(event_type) if isinstance(event_type, str) else None
         if handler is None:
             allocate = _allocator(stored_deployment, batch)
             _add_log(
@@ -493,7 +494,7 @@ def _as_utc(value: datetime) -> datetime:
     return value
 
 
-_HANDLERS = {
+_HANDLERS: dict[str, Callable[..., Awaitable[None]]] = {
     "deployment_started": _on_started,
     "stage_started": _on_stage_started,
     "stage_completed": _on_stage_completed,

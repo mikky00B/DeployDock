@@ -1,7 +1,7 @@
 """one active agent per server (audit C1/H3)
 
 Revision ID: 0015_agent_tenant_isolation
-Revises: 0014_superseded_deployment_status
+Revises: 0014_superseded_status
 Create Date: 2026-11-21
 
 Two agent-plane trust fixes:
@@ -23,7 +23,7 @@ import sqlalchemy as sa
 from alembic import op
 
 revision: str = "0015_agent_tenant_isolation"
-down_revision: str | None = "0014_superseded_deployment_status"
+down_revision: str | None = "0014_superseded_status"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 

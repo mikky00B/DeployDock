@@ -15,8 +15,9 @@ protect your servers from the person logged into DeployDock.
 ### SSH host key verification (SSH bridge)
 
 Every SSH connection verifies the server's host key against a key pinned for
-that server. The key is pinned on the first successful connection test and its
-fingerprint is shown so you can verify it out of band.
+that server. On onboarding, DeployDock scans the key and shows its fingerprint
+without trusting it; the key is pinned only after you confirm it explicitly
+(`POST /servers/{id}/host-key`).
 
 If a server presents a different key, the connection is aborted before
 authentication — the decrypted private key is never sent. Re-pinning is an
@@ -29,7 +30,7 @@ Scope note: this protects the **SSH bridge only**. The agent path never opens
 SSH — the agent authenticates to the control plane with its own bearer token
 over the same TLS channel everything else uses.
 
-### SSH private keys and environment variables at rest
+### SSH private keys, environment variables, and webhook secrets at rest
 
 Secrets are encrypted with Fernet (AES-128-CBC + HMAC-SHA256), derived from
 `ENCRYPTION_KEY`. Ciphertext carries a key-id prefix (`v1:...`) so the key can
@@ -41,7 +42,10 @@ server's key affects only that server.
 
 Environment variables (per app environment) are encrypted with the same scheme
 and are only ever returned masked — the API exposes which keys are set, never
-their values. They are excluded from audit logs by construction.
+their values. They are excluded from audit logs by construction, delivered via
+short-lived `0600` temp env files on both execution paths, and redacted from
+persisted logs, error messages, and audit metadata. GitHub webhook signing
+secrets are encrypted the same way and shown once at creation.
 
 ### Agent tokens
 
@@ -54,9 +58,10 @@ its credentials with `409`. All of this is audited.
 ### GitHub webhook integrity
 
 Webhook deliveries are verified with a per-app HMAC-SHA256 signature
-(`X-Hub-Signature-256`, constant-time comparison over the raw body). Delivery
-ids are recorded, so a replayed delivery is answered without side effects. A
-delivery that fails verification triggers nothing.
+(`X-Hub-Signature-256`, constant-time comparison over the raw body). Unsigned
+or unverified deliveries are rejected without touching the database. Verified
+delivery ids are atomically reserved before deployment creation, so concurrent
+or replayed deliveries are answered without side effects.
 
 ### Passwords
 
@@ -131,15 +136,16 @@ a VPN, or reverse-proxy auth once you have registered.
 
 `POST /api/v1/webhooks/github` must be reachable for push events. Verification
 is cryptographic (per-app HMAC), not session-based; unverified or unmatched
-deliveries are recorded and ignored. Delivery rows accumulate one per received
-delivery, so point GitHub at the API rather than exposing it to arbitrary
-traffic.
+deliveries are rejected/ignored without writing to `webhook_deliveries`.
+Verified delivery rows are pruned periodically after
+`WEBHOOK_DELIVERY_RETENTION_DAYS`.
 
 ### Rollback does not undo migrations
 
 Rollback re-deploys the last good release (a `git checkout` plus restart on the
-SSH bridge; a rebuild and health-gated traffic switch on the agent path).
-Database migrations that already ran stay applied.
+SSH bridge; reusing the retained `image_ref` Docker image when present, or
+rebuilding, with a health-gated traffic switch on the agent path). Database
+migrations that already ran stay applied.
 
 ### Deploy commands and agent payloads
 

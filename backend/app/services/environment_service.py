@@ -268,9 +268,11 @@ async def verify_domain(
         domain.last_verification_error = None
     else:
         domain.status = DomainStatus.failed
+        resolved_summary = ", ".join(sorted(resolved_ips)) if resolved_ips else "nothing"
+        expected_summary = ", ".join(sorted(expected_ips)) if expected_ips else f"{server.host} to resolve"
         domain.last_verification_error = (
-            f"{domain.hostname} resolves to {resolved_ips or 'nothing'}; "
-            f"expected {expected_ips or f'{server.host} to resolve'}"
+            f"{domain.hostname} resolves to {resolved_summary}; "
+            f"expected {expected_summary}"
         )
     await create_audit_log(
         session,
@@ -293,9 +295,27 @@ async def verify_domain(
     )
 
 
+async def delete_domain(
+    session: AsyncSession,
+    *,
+    domain: Domain,
+    current_user: User,
+) -> None:
+    await create_audit_log(
+        session,
+        current_user=current_user,
+        action="domain.deleted",
+        entity_type="domain",
+        entity_id=domain.id,
+        metadata={"hostname": domain.hostname},
+    )
+    await session.delete(domain)
+    await session.commit()
+
+
 def _resolve(host: str) -> set[str]:
     try:
         infos = socket.getaddrinfo(host, None, proto=socket.IPPROTO_TCP)
     except OSError:
         return set()
-    return {info[4][0] for info in infos}
+    return {str(info[4][0]) for info in infos}

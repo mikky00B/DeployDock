@@ -20,7 +20,7 @@ npm install
 # Backend
 cd backend
 ruff check .          # lint
-mypy                  # types (advisory)
+mypy                  # types (required in CI)
 pytest -q             # tests
 
 # Go (agent + CLI)
@@ -105,7 +105,7 @@ Model changes need a matching migration. Nothing auto-generates them here —
 
 Backend: ruff with a 110-column line length, targeting Python 3.11. Enabled rule
 families and the deliberate exceptions are in `backend/pyproject.toml`. mypy is
-configured but advisory in CI; new code should type-check cleanly.
+enforced in CI; new code must type-check cleanly.
 
 Frontend: ESLint with `typescript-eslint` and `react-hooks`. TypeScript runs in
 strict mode with `noUnusedLocals` and `noUnusedParameters`.
@@ -113,7 +113,7 @@ strict mode with `noUnusedLocals` and `noUnusedParameters`.
 One convention that matters more than formatting: **comments should explain why,
 not what.** The codebase has several places where the non-obvious choice is
 documented in place — the two-layer concurrency guard, the local log sequence
-counter, the host key trust-on-first-use step. Keep that up; delete comments that
+counter, the explicit scan-then-pin host key flow. Keep that up; delete comments that
 merely restate the code.
 
 ## Where things go

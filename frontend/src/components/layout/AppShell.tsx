@@ -30,7 +30,7 @@ export function AppShell({ activeRoute, children }: AppShellProps) {
   }
 
   return (
-    <main className="app-shell">
+    <div className="app-shell">
       <aside className="sidebar">
         <a className="brand-button" href="/dashboard" onClick={(event) => { event.preventDefault(); navigateTo("/dashboard"); }}>
           <span>DeployDock</span>
@@ -55,11 +55,11 @@ export function AppShell({ activeRoute, children }: AppShellProps) {
         </nav>
       </aside>
 
-      <section className="content">
+      <div className="content">
         <header className="topbar">
           <div>
             <p className="eyebrow">DeployDock</p>
-            <h1>{routeTitle(activeRoute)}</h1>
+            <p className="topbar-title">{routeTitle(activeRoute)}</p>
           </div>
           <p className="topbar-copy">Self-hosted deployment control for existing VPS apps.</p>
           <div className="account-menu">
@@ -69,9 +69,9 @@ export function AppShell({ activeRoute, children }: AppShellProps) {
             </button>
           </div>
         </header>
-        {children}
-      </section>
-    </main>
+        <main id="main-content">{children}</main>
+      </div>
+    </div>
   );
 }
 

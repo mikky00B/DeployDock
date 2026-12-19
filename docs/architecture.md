@@ -28,7 +28,8 @@ stream, and audit trail.
 - **Path B (agent).** The Go agent (`deploydock-agent`) registers against a
   server, sends heartbeats with system metrics, claims queued commands, and
   runs a staged Docker pipeline: clone, build, start the new container, health
-  check it, configure nginx, switch traffic, stop the old container. The agent
+  check it, configure Caddy (automatic TLS when installed) or nginx, switch
+  traffic, stop the old container. The agent
   only ever makes **outbound** connections — no management port is opened on
   the VPS. Its protocol is documented in [Agent protocol](agent-protocol.md).
 
@@ -75,10 +76,10 @@ App 1---* WebhookDelivery (audit of GitHub deliveries, by delivery id)
   auto-deploy flag, and health path; `EnvironmentVariable` rows are encrypted
   at rest and only ever read in masked form by the API; `Domain` rows track
   DNS verification status.
-- `Deployment` records status (the spec §13 pipeline plus the v3 §4.3
-  `superseded` terminal state), kind
-  (`deploy` / `rollback`), both commit SHAs, the commit message when
-  webhook-triggered, exit code, timings, the health-check result, and who
+- `Deployment` records status (the 13-value pipeline including `queued` and
+  `superseded`), kind (`deploy` / `rollback`), both commit SHAs, the commit
+  message when webhook-triggered, retained `image_ref` (agent builds),
+  `last_progress_at`, exit code, timings, the health-check result, and who
   triggered it.
 - `DeploymentCommand` is a queued unit of work for one agent, with a
   self-contained payload and a per-claim token.
@@ -162,8 +163,9 @@ the scope: this layer serves the SSH bridge (path A) only — agent-driven
 deployments never open SSH; the agent authenticates to the control plane with
 its own hashed bearer token.
 
-- `scan_host_key()` fetches the key a server presents, without authenticating.
-  Used at onboarding so the fingerprint can be shown before it is trusted.
+- `scan_host_key()` fetches the key a server presents, without authenticating
+  or pinning it. Used at onboarding so the operator can verify the fingerprint
+  out of band before explicitly pinning via `POST /servers/{id}/host-key`.
 - `run_command()` requires a pinned host key. Passing none raises
   `HostKeyUnpinnedError` rather than connecting unverified — a missing pin is a
   bug or a misconfiguration, never a reason to skip verification.
@@ -200,7 +202,9 @@ library, no data-fetching library.
   (`EventSource` cannot send an `Authorization` header), parses frames,
   deduplicates by `sequence`
 - `lib/bootstrap/` — per-stack setup-plan generators, pure functions with no I/O
-- `pages/` — one file per screen
+- `pages/` — one file per screen, plus modular `pages/apps/` components (list,
+  detail, environments/variables/domains panel, webhook panel, bootstrap wizard)
+  and `NotFoundPage`
 
 The token lives in `localStorage`, which is XSS-readable. That trade-off is
 discussed in [Security model](security.md#tokens-are-stored-in-localstorage).
@@ -213,8 +217,8 @@ discussed in [Security model](security.md#tokens-are-stored-in-localstorage).
 | The event bus is in-process | Multi-worker setups fall back to the 15s poll for streaming | Postgres `LISTEN`/`NOTIFY` or Redis pub/sub |
 | In-memory rate limiting by default | Per-process counters unless `REDIS_URL` is set | Already solved; make Redis the default in production |
 | Owner-scoped only | No teams, no roles | Multi-user teams with per-app permissions |
-| Environment variables are stored, not injected | The agent payload carries the schema for them, but injection into builds/containers is not wired end to end yet | Pass decrypted environment variables through the deploy command payload |
-| SSL is verified, not issued | Domains verify by DNS; certificates are still yours to provision | Let's Encrypt automation on top of the domain flow |
+| Environments merge across an app | Variables and verified domains from all environments on an app are merged at deploy time | Scoped `deploy --env NAME` targeting |
+| SSL status is not yet synced back | Caddy provisions and renews TLS automatically for verified domains on the agent path, while nginx does not, and `domains.ssl_status` stays `none` | Sync `ssl_status` from Caddy apply outcomes and add expiry warnings |
 
 ## Design decisions worth stating
 

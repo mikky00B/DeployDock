@@ -13,6 +13,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"strings"
 
 	"github.com/deploydock/deploydock/go/internal/confwrite"
@@ -50,9 +51,26 @@ func (m *Manager) reloadCommand() string {
 	return "systemctl reload nginx"
 }
 
+var safeAppNameRe = regexp.MustCompile(`^[A-Za-z0-9._-]+$`)
+
+func validateConfig(cfg engine.ProxyConfig) error {
+	if cfg.AppName == "" || strings.Contains(cfg.AppName, "..") || !safeAppNameRe.MatchString(cfg.AppName) {
+		return fmt.Errorf("invalid proxy app name %q", cfg.AppName)
+	}
+	for _, domain := range cfg.Domains {
+		if domain == "" || strings.ContainsAny(domain, " \t\r\n{};/#\"'") {
+			return fmt.Errorf("invalid proxy domain %q", domain)
+		}
+	}
+	return nil
+}
+
 // Configure writes one managed server block, validates the whole nginx
 // configuration, and reloads only when validation passes.
 func (m *Manager) Configure(ctx context.Context, cfg engine.ProxyConfig) error {
+	if err := validateConfig(cfg); err != nil {
+		return err
+	}
 	if err := os.MkdirAll(m.confDir(), 0o755); err != nil {
 		return fmt.Errorf("create managed config dir: %w", err)
 	}

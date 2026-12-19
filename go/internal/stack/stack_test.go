@@ -126,3 +126,25 @@ func TestEnsureDockerfileNoopWhenOneExists(t *testing.T) {
 		t.Fatalf("EnsureDockerfile() generated=%v err=%v; want no-op", generated, err)
 	}
 }
+
+func TestEnsureDockerfileFastAPIPyprojectWithoutRequirements(t *testing.T) {
+	dir := t.TempDir()
+	writeFile(t, dir, "pyproject.toml", "[project]\nname = \"demo\"\n")
+	writeFile(t, dir, "main.py", "app = 1\n")
+
+	stack, generated, err := Provisioner{}.EnsureDockerfile(t.Context(), dir, 8000)
+	if err != nil || !generated || stack != "fastapi" {
+		t.Fatalf("EnsureDockerfile() = %q, %v, %v; want generated fastapi", stack, generated, err)
+	}
+	data, err := os.ReadFile(filepath.Join(dir, "Dockerfile"))
+	if err != nil {
+		t.Fatalf("read generated Dockerfile: %v", err)
+	}
+	content := string(data)
+	if strings.Contains(content, "requirements.txt") {
+		t.Errorf("pyproject-only FastAPI Dockerfile must not reference requirements.txt:\n%s", content)
+	}
+	if !strings.Contains(content, "pip install --no-cache-dir . uvicorn") {
+		t.Errorf("pyproject-only FastAPI Dockerfile must install '.':\n%s", content)
+	}
+}

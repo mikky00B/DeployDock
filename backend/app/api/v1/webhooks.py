@@ -18,12 +18,11 @@ from app.services.app_service import get_app_for_user
 from app.services.ssh_service import SSHService, get_ssh_service
 from app.services.webhook_service import (
     MAX_WEBHOOK_BODY_BYTES,
-    delivery_already_processed,
     extract_commit_sha,
     extract_push_info,
     find_candidate_apps,
     handle_push,
-    record_delivery,
+    reserve_delivery,
     verify_signature,
     webhook_owner_for_app,
 )
@@ -116,41 +115,49 @@ async def github_webhook(
     if verified_app is None:
         return {"webhook_result": "rejected", "reason": "signature verification failed"}
 
-    # Authenticated from here on: replay check + outcome recording are safe.
-    if await delivery_already_processed(session, delivery_id=delivery_id):
-        return {"webhook_result": "ignored", "reason": "delivery already processed"}
-
-    commit_sha = extract_commit_sha(payload)
-    owner = await webhook_owner_for_app(session, app=verified_app)
-    deployment = await handle_push(
-        session,
-        app=verified_app,
-        commit_message=head_message,
-        commit_sha=commit_sha,
-        current_user=owner,
-    )
-    if deployment.status.value == "pending":
-        dispatched = await dispatch_deployment(session, deployment=deployment)
-        if not dispatched:
-            runner = DeploymentRunner(sessionmaker=sessionmaker, settings=settings, ssh_service=ssh_service)
-            background_tasks.add_task(runner.run, deployment.id)
-    # Queued deployments wait: promotion paths dispatch them later (spec §42).
-
-    result = (
-        WebhookDeliveryResult.queued
-        if deployment.status.value == "queued"
-        else WebhookDeliveryResult.deployed
-    )
-    recorded = await record_delivery(
+    # Authenticated from here on: atomically reserve the delivery id before
+    # creating or dispatching any deployment so concurrent replays cannot race.
+    delivery = await reserve_delivery(
         session,
         app_id=verified_app.id,
         delivery_id=delivery_id,
         event=event,
         action="push",
-        result=result,
-        detail=f"deployment {deployment.id}",
     )
-    if not recorded:
+    if delivery is None:
         return {"webhook_result": "ignored", "reason": "delivery already processed"}
+
+    commit_sha = extract_commit_sha(payload)
+    owner = await webhook_owner_for_app(session, app=verified_app)
+    try:
+        deployment = await handle_push(
+            session,
+            app=verified_app,
+            commit_message=head_message,
+            commit_sha=commit_sha,
+            current_user=owner,
+        )
+        if deployment.status.value == "pending":
+            dispatched = await dispatch_deployment(session, deployment=deployment)
+            if not dispatched:
+                runner = DeploymentRunner(
+                    sessionmaker=sessionmaker, settings=settings, ssh_service=ssh_service
+                )
+                background_tasks.add_task(runner.run, deployment.id)
+        # Queued deployments wait: promotion paths dispatch them later (spec §42).
+
+        result = (
+            WebhookDeliveryResult.queued
+            if deployment.status.value == "queued"
+            else WebhookDeliveryResult.deployed
+        )
+        delivery.result = result
+        delivery.detail = f"deployment {deployment.id}"
+        await session.commit()
+    except Exception as exc:
+        delivery.result = WebhookDeliveryResult.error
+        delivery.detail = str(exc)[:500]
+        await session.commit()
+        raise
     response = DeploymentRead.model_validate(deployment).model_dump(mode="json")
     return response | {"webhook_result": result.value}

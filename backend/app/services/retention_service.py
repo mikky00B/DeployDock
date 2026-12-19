@@ -49,9 +49,11 @@ async def prune_expired_data(
 
     delivery_cutoff = now - timedelta(days=delivery_retention_days)
     delivery_result = await session.execute(
-        delete(WebhookDelivery).where(WebhookDelivery.created_at <= delivery_cutoff)
+        delete(WebhookDelivery)
+        .where(WebhookDelivery.created_at <= delivery_cutoff)
+        .returning(WebhookDelivery.id)
     )
-    pruned_deliveries = delivery_result.rowcount or 0
+    pruned_deliveries = len(delivery_result.scalars().all())
 
     await session.commit()
     if pruned_logs or pruned_deliveries:

@@ -39,7 +39,7 @@ out. Keep the lifetime short.
 
 | Variable | Default | Purpose |
 | --- | --- | --- |
-| `ENCRYPTION_KEY` | `change-me-32-byte-key` | Encrypts stored SSH private keys |
+| `ENCRYPTION_KEY` | `change-me-32-byte-key` | Encrypts SSH private keys, environment variables, and GitHub webhook secrets |
 | `ENCRYPTION_KEY_ID` | `v1` | Tags values written with the active key |
 | `ENCRYPTION_KEYS_RETIRED` | empty | `key_id:secret` pairs accepted for decryption only |
 
@@ -72,6 +72,11 @@ address — the hop your proxy appended, which the client cannot rewrite. With
 it off (the default), a spoofed header is ignored; with it on behind nginx,
 the proxy must actually set the header.
 
+Without `REDIS_URL` the limiter is per-process and the app logs a warning at
+startup. With more than one uvicorn worker that means the effective limit is
+multiplied by the worker count. Install the extra with
+`pip install -e ".[redis]"`.
+
 ## /metrics
 
 | Variable | Default | Purpose |
@@ -84,22 +89,42 @@ open in development; in production it answers 404 unless `METRICS_TOKEN` is
 set, and then requires `Authorization: Bearer <METRICS_TOKEN>` on every
 scrape.
 
-Without `REDIS_URL` the limiter is per-process and the app logs a warning at
-startup. With more than one uvicorn worker that means the effective limit is
-multiplied by the worker count. Install the extra with
-`pip install -e ".[redis]"`.
-
 ### Deployment execution
 
 | Variable | Default | Purpose |
 | --- | --- | --- |
 | `DEPLOY_TIMEOUT_SECONDS` | `900` | Hard limit on a deploy command |
 | `ROLLBACK_TIMEOUT_SECONDS` | `300` | Hard limit on a rollback command |
-| `ORPHAN_DEPLOYMENT_TIMEOUT_SECONDS` | `3600` | Age at which a stuck deployment is reclaimed at startup |
+| `ORPHAN_DEPLOYMENT_TIMEOUT_SECONDS` | `3600` | Inactivity age (`last_progress_at`) at which a stuck dispatchable deployment is reclaimed |
 
 Raise `DEPLOY_TIMEOUT_SECONDS` if you have genuinely slow builds. The orphan
-timeout should stay comfortably above your longest deploy, otherwise a startup
-during a long deploy could mark a live one as failed.
+sweep runs at startup and periodically (every `AGENT_RECLAIM_SWEEP_SECONDS`),
+ignoring `queued` rows and aging dispatchable deployments from
+`last_progress_at`. Keep the timeout comfortably above your longest silent
+deploy step.
+
+### Data retention
+
+| Variable | Default | Purpose |
+| --- | --- | --- |
+| `LOG_RETENTION_DAYS` | `30` | Prune `deployment_logs` belonging to terminal deployments older than this |
+| `WEBHOOK_DELIVERY_RETENTION_DAYS` | `30` | Prune `webhook_deliveries` rows older than this |
+
+### Email (SMTP)
+
+| Variable | Default | Purpose |
+| --- | --- | --- |
+| `SMTP_HOST` | *(empty)* | SMTP server host; unset disables email sending |
+| `SMTP_PORT` | `587` | SMTP port (STARTTLS) |
+| `SMTP_USERNAME` | *(empty)* | SMTP username |
+| `SMTP_PASSWORD` | *(empty)* | SMTP password |
+| `EMAIL_FROM` | *(empty)* | Sender email address |
+| `EMAIL_FROM_NAME` | `DeployDock` | Sender display name |
+| `APP_PUBLIC_URL` | `http://127.0.0.1:5173` | Public dashboard URL included in email links |
+| `REQUIRE_EMAIL_VERIFICATION` | `false` | Require 6-digit email code verification before login |
+| `EMAIL_NOTIFICATIONS_ENABLED` | `true` | Email owners when a deployment succeeds or fails |
+| `EMAIL_CODE_TTL_SECONDS` | `900` | Lifetime of an email verification code |
+| `EMAIL_CODE_MAX_ATTEMPTS` | `5` | Wrong code attempts before the code is invalidated |
 
 ### Agents
 

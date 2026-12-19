@@ -73,6 +73,7 @@ class DeploymentRunner:
             deployment_event_bus.notify(deployment.id)
 
             private_key = decrypt_secret(server.encrypted_private_key, self.settings)
+            deploy_env: dict[str, str] = {}
 
             try:
                 previous_commit = await self._read_current_commit(server, app, private_key)
@@ -146,7 +147,8 @@ class DeploymentRunner:
                     # A cancel already stamped the terminal status; never
                     # overwrite it with "failed" here.
                     deployment.status = DeploymentStatus.failed
-                    deployment.error_message = result.stderr.strip() or "Deployment command failed"
+                    raw_error = result.stderr.strip() or "Deployment command failed"
+                    deployment.error_message = redact_text(raw_error, deploy_env.values())
                     await self._add_log(
                         session,
                         deployment,
@@ -167,8 +169,9 @@ class DeploymentRunner:
                 # (e.g. a cancel that landed while the command was running).
                 await self._refresh_status(session, deployment)
                 if deployment.status not in TERMINAL_DEPLOYMENT_STATUSES:
+                    safe_error = redact_text(str(exc), deploy_env.values())
                     deployment.status = DeploymentStatus.failed
-                    deployment.error_message = f"Deployment failed: {exc}"
+                    deployment.error_message = f"Deployment failed: {safe_error}"
                     await self._add_log(
                         session,
                         deployment,
@@ -180,7 +183,7 @@ class DeploymentRunner:
                         action="deployment.failed",
                         entity_type="deployment",
                         entity_id=deployment.id,
-                        metadata={"app_id": str(app.id), "error": str(exc)},
+                        metadata={"app_id": str(app.id), "error": safe_error},
                     )
             finally:
                 finished_at = datetime.now(UTC)
@@ -234,8 +237,10 @@ class DeploymentRunner:
                 return
 
             private_key = decrypt_secret(server.encrypted_private_key, self.settings)
+            rollback_env: dict[str, str] = {}
 
             try:
+                rollback_env = await merged_app_variables(session, app=app, settings=self.settings)
                 result = await self.ssh_service.run_command(
                     host=server.host,
                     port=server.port,
@@ -245,7 +250,13 @@ class DeploymentRunner:
                     known_host_key=server.known_host_key,
                     timeout_seconds=self.settings.rollback_timeout_seconds,
                 )
-                await self._save_command_output(session, deployment, result, sequence)
+                await self._save_command_output(
+                    session,
+                    deployment,
+                    result,
+                    sequence,
+                    secret_values=rollback_env,
+                )
                 await session.commit()
                 deployment_event_bus.notify(deployment.id)
 
@@ -273,7 +284,8 @@ class DeploymentRunner:
                     )
                 else:
                     deployment.status = DeploymentStatus.failed
-                    deployment.error_message = result.stderr.strip() or "Rollback command failed"
+                    raw_error = result.stderr.strip() or "Rollback command failed"
+                    deployment.error_message = redact_text(raw_error, rollback_env.values())
                     await self._add_log(
                         session,
                         deployment,
@@ -286,8 +298,9 @@ class DeploymentRunner:
                 # (e.g. a cancel that landed while the command was running).
                 await self._refresh_status(session, deployment)
                 if deployment.status not in TERMINAL_DEPLOYMENT_STATUSES:
+                    safe_error = redact_text(str(exc), rollback_env.values())
                     deployment.status = DeploymentStatus.failed
-                    deployment.error_message = f"Rollback failed: {exc}"
+                    deployment.error_message = f"Rollback failed: {safe_error}"
                     await self._add_log(
                         session,
                         deployment,

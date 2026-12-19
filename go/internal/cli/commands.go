@@ -243,6 +243,7 @@ func CmdDeploy(ctx context.Context, nameArg, configFile string) error {
 func followDeployment(ctx context.Context, api *API, deploymentID string, out io.Writer) error {
 	path := "/api/v1/deployments/" + deploymentID + "/stream"
 	lastEventID := ""
+	lastStatus := ""
 	for {
 		req, err := httpGetWithResume(ctx, api, path, lastEventID)
 		if err != nil {
@@ -252,21 +253,28 @@ func followDeployment(ctx context.Context, api *API, deploymentID string, out io
 		reader := bufio.NewScanner(req.Body)
 		reader.Buffer(make([]byte, 0, 64*1024), 1024*1024)
 		eventType := ""
+		frameID := ""
 		for reader.Scan() {
 			line := reader.Text()
-			var frameID string
 			switch {
+			case line == "":
+				if frameID != "" {
+					lastEventID = frameID
+					frameID = ""
+				}
+				eventType = ""
 			case strings.HasPrefix(line, "id:"):
 				frameID = strings.TrimSpace(strings.TrimPrefix(line, "id:"))
-				continue
+				if frameID != "" {
+					lastEventID = frameID
+				}
 			case strings.HasPrefix(line, "event:"):
 				eventType = strings.TrimSpace(strings.TrimPrefix(line, "event:"))
 			case strings.HasPrefix(line, "data:"):
 				data := strings.TrimSpace(strings.TrimPrefix(line, "data:"))
-				printSSEEvent(out, eventType, data)
-			}
-			if frameID != "" {
-				lastEventID = frameID
+				if status := printSSEEvent(out, eventType, data); status != "" {
+					lastStatus = status
+				}
 			}
 			if err := ctx.Err(); err != nil {
 				req.Body.Close()
@@ -281,7 +289,12 @@ func followDeployment(ctx context.Context, api *API, deploymentID string, out io
 		if closeErr == nil {
 			// Clean EOF: the server closes the stream right after the
 			// terminal status frame — the deployment is finished.
-			return nil
+			switch strings.ToLower(lastStatus) {
+			case "", "success", "rolled_back":
+				return nil
+			default:
+				return fmt.Errorf("deployment %s ended with status %s", deploymentID, lastStatus)
+			}
 		}
 		// Transient drop: reconnect with the resume cursor after a pause.
 		select {
@@ -292,7 +305,7 @@ func followDeployment(ctx context.Context, api *API, deploymentID string, out io
 	}
 }
 
-func printSSEEvent(out io.Writer, eventType, data string) {
+func printSSEEvent(out io.Writer, eventType, data string) string {
 	var payload struct {
 		Stream string `json:"stream"`
 		Line   string `json:"line"`
@@ -304,9 +317,11 @@ func printSSEEvent(out io.Writer, eventType, data string) {
 		fmt.Fprintln(out, payload.Line)
 	case "status":
 		fmt.Fprintf(out, "✓ %s\n", strings.ToUpper(payload.Status))
+		return payload.Status
 	case "heartbeat":
 		// keepalive — print nothing
 	}
+	return ""
 }
 
 // ---- status ----

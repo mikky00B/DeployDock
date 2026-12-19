@@ -5,6 +5,8 @@
 - [ ] `APP_ENV=production`
 - [ ] `SECRET_KEY` and `ENCRYPTION_KEY` are long random values, not defaults
 - [ ] `CORS_ORIGINS` is your real dashboard origin, over HTTPS
+- [ ] `METRICS_TOKEN` is set if scraping `/metrics` in production
+- [ ] `TRUST_PROXY_HEADERS=true` is set when behind a reverse proxy you control
 - [ ] PostgreSQL is not reachable from the internet
 - [ ] `REDIS_URL` is set if you run more than one API worker
 - [ ] TLS terminates at a reverse proxy in front of the API and dashboard
@@ -48,6 +50,7 @@ location /api/ {
     proxy_http_version 1.1;
     proxy_set_header Host $host;
     proxy_set_header X-Real-IP $remote_addr;
+    proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
     proxy_buffering off;
     proxy_read_timeout 1200s;
 }
@@ -99,8 +102,9 @@ rather than all-or-nothing.
    ```
 3. Restart the API. Values written under `v1` still decrypt; new writes use `v2`.
 4. Re-wrap existing values by editing each server and re-submitting its private
-   key, or by generating a fresh keypair for it. `secret_needs_rewrap()` in
-   `app/core/secrets.py` identifies values still on an old key.
+   key (or generating a fresh keypair), and re-saving environment variables and
+   webhook secrets as needed. `secret_needs_rewrap()` in `app/core/secrets.py`
+   identifies values still on an old key.
 5. Once nothing is left on `v1`, drop it from `ENCRYPTION_KEYS_RETIRED`.
 
 Do not remove a key id from the retired list while values still reference it —
@@ -119,7 +123,8 @@ Back up two things, and test restoring both:
 2. `ENCRYPTION_KEY` (and any retired keys), stored separately from the database
    backup.
 
-A database backup without the key cannot decrypt stored SSH private keys. Both
+A database backup without the key cannot decrypt stored SSH private keys,
+environment variables, or webhook secrets. Both
 together are enough to reach every one of your servers, so protect the pair
 accordingly.
 
@@ -133,9 +138,10 @@ pg_dump --format=custom --file=deploydock-$(date +%F).dump "$DATABASE_URL_LIBPQ"
 | --- | --- |
 | `GET /health` | Process is up |
 | `GET /health/ready` | Database is reachable (503 when not) |
-| `GET /metrics` | Prometheus metrics: deployments per status, durations, servers/apps gauges, agents online |
-| Startup log `Marked N interrupted deployment(s) as failed` | The API restarted mid-deploy; check the server's real state |
+| `GET /metrics` | Prometheus metrics (requires `METRICS_TOKEN` in production; 404 when unset) |
+| Startup/periodic log `Marked N interrupted deployment(s) as failed` | A dispatchable deployment stopped making progress past `ORPHAN_DEPLOYMENT_TIMEOUT_SECONDS`; check the server's real state |
 | Startup or periodic log `Reclaimed N expired agent command(s)` | An agent died mid-deploy; its deployment was failed automatically |
+| Periodic log `Retention pruned ...` | Expired deployment logs and webhook deliveries were pruned |
 | Startup log `No REDIS_URL configured` | Rate limiting is per-process |
 | Startup log `Running with default development keys` | Public default secrets are in use; set real ones before exposing |
 | Audit rows `server.host_key_pinned` | A host key was re-pinned — confirm it was expected |

@@ -48,3 +48,7 @@ class App(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     owner = relationship("User", back_populates="apps")
     server = relationship("Server", back_populates="apps")
     deployments = relationship("Deployment", back_populates="app", cascade="all, delete-orphan")
+
+    @property
+    def webhook_secret_set(self) -> bool:
+        return bool(self.encrypted_webhook_secret)

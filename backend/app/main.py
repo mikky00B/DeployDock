@@ -198,11 +198,14 @@ async def metrics(request: Request) -> Response:
 
     try:
         async with AsyncSessionLocal() as session:
-            status_counts = dict(
-                (await session.execute(
+            status_rows = (
+                await session.execute(
                     select(Deployment.status, func.count()).group_by(Deployment.status)
-                )).all()
-            )
+                )
+            ).all()
+            status_counts: dict[DeploymentStatus, int] = {
+                row[0]: int(row[1]) for row in status_rows
+            }
             duration = (await session.execute(
                 select(func.count(), func.sum(Deployment.duration_seconds)).where(
                     Deployment.status.in_(TERMINAL_DEPLOYMENT_STATUSES),

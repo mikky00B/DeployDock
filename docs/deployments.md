@@ -65,23 +65,30 @@ shows it as a neutral "superseded" badge.
 A non-terminal deployment can be canceled from the deployment page or via
 `POST /api/v1/deployments/{id}/cancel`. Canceling is immediate on the record,
 idempotent while already canceled, and refused (`409`) for other terminal
-states. The SSH bridge honors a cancel at its next checkpoint (it cannot
-interrupt a command that is already executing); the agent path reports results
-that never overwrite a canceled status. Whatever was queued behind the canceled
-deployment is promoted and started.
+states. Audited as `deployment.canceled`. The SSH bridge honors a cancel at
+its next checkpoint (it cannot interrupt a command that is already executing)
+and promotes any queued follower. On the agent path, the agent polls
+`/commands/{id}/status`, stops before the proxy switch (the point of no
+return), never overwrites a canceled status, and promotion of any queued
+follower waits until the agent confirms stop via `/commands/{id}/result`.
 
 ## Execution paths
 
 The same deployment record is served by two engines:
 
 - **SSH bridge** (no agent installed): the backend runs your deploy command in
-  the app path over SSH, as described below.
+  the app path over SSH, as described above. Environment variables are
+  delivered via a temporary `0600` file over SFTP and cleaned up via `trap`
+  on shell exit so exit codes are preserved.
 - **Agent** (registered via the server page): the backend enqueues a command;
-  the Go agent clones the repository, builds a Docker image, starts the new
-  container on an internal port, probes the health check, rewrites its managed
-  nginx config, switches traffic, and only then stops the old container. The
-  deployment's status follows the agent's stage events, so the dashboard shows
-  cloning → building → deploying → health_check as they happen.
+  the Go agent clones the repository, builds a Docker image (auto-generating a
+  Dockerfile for Go, Node, FastAPI, Django, or static sites if none exists),
+  starts the new container on an internal port with env vars injected via a
+  short-lived `0600` `--env-file`, probes the health check, updates its managed
+  Caddy (automatic TLS when installed) or nginx config, switches traffic, and
+  only then stops the old container. The deployment's status follows the
+  agent's stage events, so the dashboard shows cloning → building → deploying
+  → health_check as they happen.
 
 Agent-driven deploys require the app's container **port** to be set, and
 optionally CPU/memory limits.
@@ -93,9 +100,13 @@ If that process restarts mid-deploy, the row would otherwise stay `running`
 forever — and, because of the guard above, block every future deploy of that
 app.
 
-At startup DeployDock sweeps deployments that are still active and older than
-`ORPHAN_DEPLOYMENT_TIMEOUT_SECONDS` (default 1 hour), marks them `failed`, and
-records why. The API logs a warning naming how many it reclaimed.
+At startup and periodically (every `AGENT_RECLAIM_SWEEP_SECONDS`), DeployDock
+sweeps *dispatchable* deployments (excluding `queued`) with no progress
+(`last_progress_at`) for longer than `ORPHAN_DEPLOYMENT_TIMEOUT_SECONDS`
+(default 1 hour), marks them `failed`, records why, notifies SSE/email, and
+promotes queued followers. A companion sweep (`promote_stuck_queued`) also
+promotes and dispatches queued rows stranded behind no active deployment. The
+API logs a warning naming how many it reclaimed.
 
 The agent path has its own failure mode: an agent that claims a command and
 dies. Commands carry a lease (`AGENT_COMMAND_LEASE_SECONDS`, default 30
@@ -122,9 +133,11 @@ event: status
 data: {"status":"success"}
 ```
 
-The stream ends after a terminal `status` event (`success`, `failed`, or
-`canceled`). A `heartbeat` every 15 idle seconds keeps reverse proxies from
-closing the connection.
+The stream ends after a terminal `status` event (`success`, `failed`,
+`canceled`, `rolled_back`, or `superseded`). A `heartbeat` every 15 idle
+seconds keeps reverse proxies from closing the connection. Frames carry `id:`
+(sequence) and a `retry:` hint so reconnecting clients can resume with
+`Last-Event-ID`.
 
 The runner signals the stream directly when it writes a line, so output appears
 without waiting for a poll. A 15-second timeout acts as a backstop, so a missed
@@ -146,23 +159,25 @@ On the SSH bridge it runs:
 bash -lc 'set -e
 cd <app_path>
 git fetch
+git cat-file -e <target_commit>^{commit}
 git checkout <target_commit>
 <restart command>'
 ```
 
-On the agent path, rollback is the same staged pipeline as a deploy with the
-previous commit checked out: rebuild the image, start the new container, probe
-the health check, switch traffic, stop the old container — so the current
-release keeps serving until the rollback is verified.
+On the agent path, rollback starts the retained previous Docker image
+(`image_ref`) directly when available (skipping clone and build), or rebuilds
+at the previous commit otherwise — then probes the health check, switches
+traffic, and stops the old container so the current release keeps serving until
+the rollback is verified.
 
 The restart command is the app's `restart_command`, or
-`sudo systemctl restart <service_name>` if only a service name is set. An app
-with neither cannot be rolled back, and the API says so (`400`).
+`sudo systemctl restart <service_name>` if only a service name is set. On the
+SSH bridge, an app with neither cannot be rolled back, and the API says so
+(`400`).
 
-Rollback is recorded as its own deployment with `kind: "rollback"`, so history
-shows what happened rather than silently mutating the original record. It can
-itself be canceled while in flight, and the resulting status is `rolled_back`
-in the pipeline.
+Rollback is recorded as its own deployment with `kind: "rollback"` (ending in
+`success` or `failed`), so history shows what happened rather than silently
+mutating the original record. It can itself be canceled while in flight.
 
 Limits worth knowing:
 
@@ -203,7 +218,8 @@ app.created               app.updated
 deployment.started        deployment.succeeded       deployment.failed
 deployment.canceled       rollback.started
 service.restarted
-agent.registered          agent.token_rotated
+agent.registered          agent.token_rotated        agent.revoked
 environment.created       environment.variable_set   environment.variable_unset
 domain.added              domain.verified            domain.verification_failed
+domain.deleted
 ```

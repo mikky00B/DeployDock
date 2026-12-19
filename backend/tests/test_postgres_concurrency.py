@@ -102,20 +102,16 @@ async def test_queued_may_wait_behind_a_dispatchable_deployment(pg_session) -> N
         owner_id=app.owner_id, app_id=app.id, server_id=app.server_id, status=DeploymentStatus.queued
     )
     pg_session.add_all([active, queued])
-    await pg_session.flush()  # must not raise
+    await pg_session.commit()  # must not raise
 
-    # But a second queued row is not special either: one queue slot per app.
+    # At most one queued deployment per app (audit M10 / uq_deployments_queued_per_app).
     second_queued = Deployment(
         owner_id=app.owner_id, app_id=app.id, server_id=app.server_id, status=DeploymentStatus.queued
     )
     pg_session.add(second_queued)
-    await pg_session.flush()
-    queued_rows = (
-        await pg_session.execute(
-            select(Deployment).where(Deployment.status == DeploymentStatus.queued)
-        )
-    ).scalars().all()
-    assert len(queued_rows) == 2  # queued is exempt from the index by design
+    with pytest.raises(IntegrityError):
+        await pg_session.flush()
+    await pg_session.rollback()
 
 
 async def test_two_live_commands_for_one_deployment_are_rejected(pg_session) -> None:

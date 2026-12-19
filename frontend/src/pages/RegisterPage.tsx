@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from "react";
+import { useEffect, useState, type FormEvent } from "react";
 
 import { resendVerification, verifyEmail } from "../api/auth";
 import { navigateTo } from "../routes";
@@ -18,6 +18,10 @@ export function RegisterPage() {
   const [verifyError, setVerifyError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
 
+  useEffect(() => {
+    clearAuthError();
+  }, [clearAuthError]);
+
   async function handleRegister(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     setIsSubmitting(true);
@@ -26,6 +30,7 @@ export function RegisterPage() {
       if (response.email_verification_required) {
         setStage("verify");
         setNotice(`We emailed a 6-digit code to ${email}. It expires in 15 minutes.`);
+        setIsSubmitting(false);
       } else {
         navigateTo(popPostAuthRedirect());
       }
@@ -76,8 +81,18 @@ export function RegisterPage() {
   return (
     <main className="auth-page">
       <section className="auth-intro" aria-label="DeployDock overview">
-        <div className="auth-brand-mark">DeployDock</div>
-        <h1>Bring your VPS deployment flow under control.</h1>
+        <a
+          className="auth-brand-mark"
+          href="/"
+          style={{ textDecoration: "none", display: "inline-flex", alignItems: "center" }}
+          onClick={(event) => {
+            event.preventDefault();
+            navigateTo("/");
+          }}
+        >
+          DeployDock
+        </a>
+        <h2>Bring your VPS deployment flow under control.</h2>
         <p>
           Start with one server, save repeatable deploy commands, and grow into a cleaner release workflow without
           adding orchestration overhead.
@@ -90,7 +105,17 @@ export function RegisterPage() {
         </div>
       </section>
       <section className="auth-panel" aria-labelledby="register-title">
-        <div className="auth-brand">DeployDock</div>
+        <a
+          className="auth-brand"
+          href="/"
+          style={{ textDecoration: "none", display: "inline-block" }}
+          onClick={(event) => {
+            event.preventDefault();
+            navigateTo("/");
+          }}
+        >
+          DeployDock
+        </a>
         {stage === "verify" ? (
           <>
             <h1 id="register-title">Check your inbox</h1>

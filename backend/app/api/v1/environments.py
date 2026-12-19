@@ -22,6 +22,7 @@ from app.services.app_service import get_app_for_user
 from app.services.environment_service import (
     add_domain,
     create_environment,
+    delete_domain,
     delete_environment,
     get_environment_for_user,
     list_environments,
@@ -201,3 +202,14 @@ async def verify_domain_endpoint(
         session, server_id=environment.server_id, current_user=current_user
     )
     return await verify_domain(session, domain=domain, server=server, current_user=current_user)
+
+
+@router.delete("/domains/{domain_id}", status_code=status.HTTP_204_NO_CONTENT)
+async def delete_domain_endpoint(
+    domain_id: uuid.UUID,
+    current_user: Annotated[User, Depends(get_current_user)],
+    session: Annotated[AsyncSession, Depends(get_db_session)],
+) -> Response:
+    domain = await _owned_domain(domain_id, current_user, session)
+    await delete_domain(session, domain=domain, current_user=current_user)
+    return Response(status_code=status.HTTP_204_NO_CONTENT)

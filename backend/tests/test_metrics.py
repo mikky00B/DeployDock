@@ -72,6 +72,7 @@ def test_metrics_requires_token_when_configured(metrics_client: TestClient, monk
     from app.core.config import Settings
 
     settings = Settings(
+        _env_file=None,
         app_env="development",
         secret_key="x" * 40,
         encryption_key="y" * 40,
@@ -94,6 +95,7 @@ def test_metrics_hidden_in_production_without_token(metrics_client: TestClient, 
     from app.core.config import Settings
 
     settings = Settings(
+        _env_file=None,
         app_env="production",
         secret_key="x" * 40,
         encryption_key="y" * 40,

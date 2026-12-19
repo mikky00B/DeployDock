@@ -666,3 +666,134 @@ def test_canceled_agent_command_defers_promotion_until_the_result(agent_deployme
     assert detail["status"] == "pending"
     promoted = claim_command(client, registered)
     assert len(promoted) == 1
+
+
+def test_complete_command_reconciles_missing_terminal_events_and_promotes(agent_deployment_client) -> None:
+    from app.core.redaction import REDACTED
+
+    client = agent_deployment_client
+    headers = auth_headers(client, "owner@example.com")
+    server = create_server(client, headers)
+    registered = register_agent_for_server(client, headers, server)
+    app_record = create_app(client, headers, server)
+
+    # Seed a secret to confirm error redaction on failure reconciliation.
+    environment = client.post(
+        f"/api/v1/apps/{app_record['id']}/environments",
+        json={"name": "production", "server_id": server["id"], "auto_deploy": True},
+        headers=headers,
+    ).json()
+    client.put(
+        f"/api/v1/environments/{environment['id']}/variables/SECRET_KEY",
+        json={"key": "SECRET_KEY", "value": "agent-secret-9999"},
+        headers=headers,
+    )
+
+    # Case 1: succeeded=True without deployment_completed event.
+    first_id = client.post(f"/api/v1/apps/{app_record['id']}/deploy", headers=headers).json()["id"]
+    first_cmd = claim_command(client, registered)[0]
+
+    from app.services.deployment_service import create_deployment
+
+    async def _queue_follower():
+        async with client.async_session() as session:
+            owner = (await session.execute(select(User))).scalar_one()
+            return await create_deployment(
+                session,
+                app_id=uuid.UUID(app_record["id"]),
+                current_user=owner,
+                queue_if_active=True,
+            )
+
+    second = client.portal.start_task_soon(_queue_follower).result(timeout=10)
+
+    res1 = client.post(
+        f"/api/v1/agents/{registered['agent_id']}/commands/{first_cmd['id']}/result",
+        json={"claim_token": first_cmd["claim_token"], "succeeded": True},
+        headers=agent_token_headers(registered),
+    )
+    assert res1.status_code == 200
+    first_detail = read_deployment(client, headers, first_id)
+    assert first_detail["status"] == DeploymentStatus.success.value
+    assert first_detail["exit_code"] == 0
+
+    # Follower was promoted and dispatched automatically.
+    second_cmd = claim_command(client, registered)[0]
+    assert second_cmd["payload"]["deployment_id"] == str(second.id)
+
+    # Case 2: succeeded=False without deployment_failed event; error is redacted.
+    res2 = client.post(
+        f"/api/v1/agents/{registered['agent_id']}/commands/{second_cmd['id']}/result",
+        json={
+            "claim_token": second_cmd["claim_token"],
+            "succeeded": False,
+            "error": "leaked agent-secret-9999",
+        },
+        headers=agent_token_headers(registered),
+    )
+    assert res2.status_code == 200
+    second_detail = read_deployment(client, headers, str(second.id))
+    assert second_detail["status"] == DeploymentStatus.failed.value
+    assert second_detail["exit_code"] == 1
+    assert REDACTED in second_detail["error_message"]
+    assert "agent-secret-9999" not in second_detail["error_message"]
+
+
+def test_promote_stuck_queued_ignores_other_apps_and_dispatches(agent_deployment_client) -> None:
+    from app.services.agent_dispatch import promote_stuck_queued
+
+    client = agent_deployment_client
+    headers = auth_headers(client, "owner@example.com")
+    server = create_server(client, headers)
+    registered = register_agent_for_server(client, headers, server)
+    app_a = create_app(client, headers, server)
+    app_b_resp = client.post(
+        "/api/v1/apps",
+        json={
+            "name": "OtherApp",
+            "server_id": server["id"],
+            "repository_url": "https://github.com/example/other.git",
+            "branch": "main",
+            "app_path": "/opt/other",
+            "deploy_command": "make build",
+            "port": 8081,
+        },
+        headers=headers,
+    )
+    assert app_b_resp.status_code == 201
+    app_b = app_b_resp.json()
+
+    async def _seed():
+        async with client.async_session() as session:
+            owner = (await session.execute(select(User))).scalar_one()
+            queued_a = Deployment(
+                owner_id=owner.id,
+                app_id=uuid.UUID(app_a["id"]),
+                server_id=uuid.UUID(server["id"]),
+                status=DeploymentStatus.queued,
+                triggered_by="test",
+            )
+            running_b = Deployment(
+                owner_id=owner.id,
+                app_id=uuid.UUID(app_b["id"]),
+                server_id=uuid.UUID(server["id"]),
+                status=DeploymentStatus.running,
+                triggered_by="test",
+            )
+            session.add_all([queued_a, running_b])
+            await session.commit()
+            return str(queued_a.id)
+
+    queued_a_id = client.portal.start_task_soon(_seed).result(timeout=10)
+
+    async def _sweep():
+        async with client.async_session() as session:
+            return await promote_stuck_queued(session)
+
+    promoted_count = client.portal.start_task_soon(_sweep).result(timeout=10)
+    assert promoted_count == 1
+    assert read_deployment(client, headers, queued_a_id)["status"] == DeploymentStatus.pending.value
+
+    claimed = claim_command(client, registered)
+    assert len(claimed) == 1
+    assert claimed[0]["payload"]["deployment_id"] == queued_a_id

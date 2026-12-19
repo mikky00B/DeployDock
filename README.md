@@ -16,7 +16,7 @@ DeployDock ships with two execution paths:
 ```
 
 - **Path A — the SSH bridge.** DeployDock opens an SSH connection when it has something to do, runs your configured commands, streams the output, and closes. Nothing to install.
-- **Path B — the agent.** A lightweight Go daemon (`deploydock-agent`) runs on the VPS, phones home over outbound HTTPS only, and executes Docker-based deployments: clone, build, start the new container, health check it, then switch traffic and stop the old container — the previous release keeps serving until the new one passes its checks.
+- **Path B — the agent.** A lightweight Go daemon (`deploydock-agent`) runs on the VPS, phones home over outbound HTTPS only, and executes Docker-based deployments: clone, build (auto-generating a Dockerfile for Go, Node, FastAPI, Django, or static sites if none is present), start the new container, health check it, update Caddy (automatic TLS when installed) or nginx, then stop the old container — the previous release keeps serving until the new one passes its checks.
 
 Both paths record history, stream logs over SSE, and write to the same audit trail. DeployDock is not a replacement for Vercel, Kubernetes, Docker Swarm, Coolify, Dokploy, CapRover, or Dokku. It is for existing server setups where you already deploy with commands such as:
 
@@ -35,12 +35,12 @@ sudo systemctl restart app-name
 - SSH host key pinning: every SSH connection is verified against a key you accepted.
 - Server, app, deployment, log streaming, service control, rollback, audit, and dashboard APIs.
 - Agent registration, heartbeats, and a command queue for agent-driven deployments.
-- Environments with encrypted, masked environment variables; domains with DNS verification.
+- Environments with encrypted, masked environment variables; domains with DNS verification and removal; dashboard panels for environments, variables, domains, and GitHub webhook configuration.
 - GitHub webhooks: HMAC-verified pushes auto-deploy (and queue behind an active release).
-- Deployment cancel, a 12-state pipeline, and one-click rollback.
-- Go CLI (`deploydock`) and Go agent (`deploydock-agent`).
+- Deployment cancel, a 13-state pipeline (including `queued` and `superseded`), and one-click rollback (reusing retained Docker images on the agent path via `image_ref`).
+- Go CLI (`deploydock`) with built-in MCP server (`deploydock mcp setup`) and Go agent (`deploydock-agent`).
 - React + Vite dashboard for server onboarding, app registration, deployments, service operations, and a built-in guide.
-- SSH private keys and environment variables encrypted at rest, with key ids so the encryption key can be rotated.
+- SSH private keys, environment variables, and GitHub webhook secrets encrypted at rest, with key ids so the encryption key can be rotated.
 - At most one dispatchable deployment per app, enforced in the database; automatic deploys queue behind an active release.
 - Bootstrap plan generators for Django, FastAPI, Go services, and static React/Vite sites.
 
@@ -131,7 +131,7 @@ go/
   internal/
     agent/         registration, heartbeat loop, command execution
     engine/        staged deployment engine (clone/build/start/health/proxy/cleanup)
-    docker/ git/ health/ nginx/   infrastructure drivers behind interfaces
+    caddy/ confwrite/ docker/ git/ health/ mcp/ nginx/ stack/   infrastructure drivers behind interfaces
     cli/ client/ config/ system/
 docs/              documentation
 frontend/
@@ -145,20 +145,20 @@ frontend/
 ## Running the checks
 
 ```bash
-cd backend && ruff check . && pytest -q
+cd backend && ruff check . && mypy && pytest -q
 cd go && go build ./... && go vet ./... && go test ./...
 cd frontend && npm run lint && npm run typecheck && npm test && npm run build
 ```
 
-CI runs the backend and frontend checks on every push and pull request, an
+CI runs the backend (including `mypy`) and frontend checks on every push and pull request, an
 Alembic up/down/up cycle plus the concurrency-guard tests against a real
 PostgreSQL service, and the Go build/vet/test suite. See
 [docs/contributing.md](docs/contributing.md).
 
 ## Security posture in one minute
 
-- SSH host keys are pinned on first connection and verified on every SSH connection after that. A mismatch aborts the connection instead of exposing your private key. Re-pinning is a deliberate, audited action. (This protects the SSH bridge; the agent path never opens SSH.)
-- SSH private keys and environment variables are encrypted at rest with Fernet, tagged with a key id so `ENCRYPTION_KEY` can be rotated.
+- SSH host keys are scanned first and explicitly pinned only after you verify the fingerprint out of band, then verified on every SSH connection after that. A mismatch aborts the connection instead of exposing your private key. Re-pinning is a deliberate, audited action. (This protects the SSH bridge; the agent path never opens SSH.)
+- SSH private keys, environment variables, and GitHub webhook secrets are encrypted at rest with Fernet, tagged with a key id so `ENCRYPTION_KEY` can be rotated. Secrets are delivered via `0600` temp env files and redacted from logs, errors, and audit metadata.
 - Agent tokens are stored hashed, shown exactly once, and rotatable from the dashboard.
 - GitHub webhook deliveries are HMAC-verified against a per-app secret, with replay protection by delivery id.
 - Passwords use Argon2id. Older pbkdf2 hashes are upgraded transparently on the next successful login.
@@ -169,10 +169,12 @@ Full detail, including the known gaps, is in [docs/security.md](docs/security.md
 
 ## Roadmap
 
-- Multi-user teams with per-app permissions.
-- Managed SSL issuance (Let's Encrypt) on top of the domain verification flow.
+- Scoped environment deploys (`deploy --env NAME`) and remaining CLI commands (`servers`, `env`, `logs --follow`).
+- Agent approval gates, wildcard root domains, and GitHub App integration.
+- Multi-user teams with per-app permissions (RBAC).
+- Domain TLS status tracking (`ssl_status` updates from Caddy apply) and certificate expiry warnings. (Caddy already issues TLS automatically for verified domains on the agent path.)
 - A dedicated queue worker for SSH-bridge deployments (agent-driven deployments already execute on the VPS).
-- Notifications on deployment success and failure.
+- Additional notification channels (Discord, Slack, Telegram, generic webhook). Email notifications on deployment success/failure already ship via SMTP.
 
 ## License
 

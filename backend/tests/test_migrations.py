@@ -191,6 +191,19 @@ def test_migrations_create_pipeline_status_values(tmp_path, monkeypatch) -> None
     get_settings.cache_clear()
 
 
+def test_all_migration_revision_ids_fit_in_alembic_varchar32() -> None:
+    """PostgreSQL stores alembic_version.version_num in VARCHAR(32); SQLite ignores length."""
+    from alembic.script import ScriptDirectory
+
+    scripts = ScriptDirectory.from_config(Config("alembic.ini"))
+    too_long = [
+        f"{script.revision} ({len(script.revision)} chars)"
+        for script in scripts.walk_revisions()
+        if len(script.revision) > 32
+    ]
+    assert not too_long, f"Alembic revision ID(s) exceed VARCHAR(32): {', '.join(too_long)}"
+
+
 def list_column_names(database_path: Path, table: str) -> set[str]:
     with sqlite3.connect(database_path) as connection:
         rows = connection.execute(f"PRAGMA table_info({table})").fetchall()

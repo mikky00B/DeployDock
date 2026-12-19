@@ -37,7 +37,6 @@ jobs:
 
       - name: Mypy
         run: mypy
-        continue-on-error: true  # advisory until the existing annotations are tightened
 
       - name: Pytest
         run: pytest -q

@@ -16,7 +16,9 @@ those same commands.
 ## Option A: Docker Compose
 
 The fastest path is the installer — it checks prerequisites, writes
-`backend/.env` with generated secrets, and brings the stack up:
+`backend/.env` with generated secrets, writes a generated `POSTGRES_PASSWORD`
+into `.env`, and brings the stack up (pass `DEPLOYDOCK_PUBLIC=1` on a public
+VPS to switch `APP_ENV=production`):
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/mikky00B/DeployDock/master/install.sh | bash
@@ -119,17 +121,18 @@ On **Servers**, add the target machine:
 Copy the generated public key into that user's `authorized_keys` on the server,
 then press **Test connection**.
 
-On the first successful test, DeployDock pins the server's SSH host key and
-shows its fingerprint. Verify it against the server itself before you trust it:
+If no host key is pinned yet, DeployDock scans and displays the server's
+fingerprint without trusting it. Verify it against the server itself before
+confirming the pin:
 
 ```bash
 # On a machine you trust, or on the server console:
 ssh-keyscan -t ed25519 your-server.example.com | ssh-keygen -lf -
 ```
 
-If the fingerprints match, you're done. If they do not, stop — something is
-intercepting the connection. See
-[docs/server-onboarding.md](server-onboarding.md).
+If the fingerprints match, confirm the pin (or press **Re-pin host key** on the
+server detail page). If they do not, stop — something is intercepting the
+connection. See [docs/server-onboarding.md](server-onboarding.md).
 
 ### 3. Register an app
 

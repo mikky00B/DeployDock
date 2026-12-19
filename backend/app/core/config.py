@@ -82,7 +82,11 @@ class Settings(BaseSettings):
         alias="EMAIL_NOTIFICATIONS_ENABLED",
     )
 
-    model_config = SettingsConfigDict(env_file=BACKEND_DIR / ".env", env_file_encoding="utf-8")
+    model_config = SettingsConfigDict(
+        env_file=BACKEND_DIR / ".env",
+        env_file_encoding="utf-8",
+        populate_by_name=True,
+    )
 
     @field_validator("app_env")
     @classmethod
